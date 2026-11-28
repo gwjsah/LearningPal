@@ -27,6 +27,8 @@ public record TeacherAssessmentSubmissionsDto(
         int inProgressCount,
         int notStartedCount,
         Double classAverage,
+        boolean strictMode,
+        int flaggedCount,
         List<StudentSubmissionRowDto> submissions
 ) {
 }

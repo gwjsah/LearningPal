@@ -19,7 +19,13 @@ public record TeacherAttemptReviewDto(
         Instant submittedAt,
         List<TeacherAnswerReviewDto> answers,
         boolean awaitingTeacherGrading,
-        int ungradedEssayCount
+        int ungradedEssayCount,
+        boolean strictMode,
+        int tabSwitchCount,
+        int fullscreenExitCount,
+        int pasteAttemptCount,
+        boolean flagged,
+        boolean timedOut
 ) {
     public TeacherAttemptReviewDto(
             Long attemptId,
@@ -38,7 +44,8 @@ public record TeacherAttemptReviewDto(
             List<TeacherAnswerReviewDto> answers
     ) {
         this(attemptId, classId, className, assessmentId, assessmentTitle, studentId, studentName,
-                studentEmail, status, totalScore, maxScore, percentage, submittedAt, answers, false, 0);
+                studentEmail, status, totalScore, maxScore, percentage, submittedAt, answers, false, 0,
+                false, 0, 0, 0, false, false);
     }
 }
 

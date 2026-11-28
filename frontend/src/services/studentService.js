@@ -79,6 +79,15 @@ export const studentService = {
     }),
 
   /**
+   * Records an assessment integrity violation (TAB_SWITCH, FULLSCREEN_EXIT, PASTE_ATTEMPT).
+   */
+  recordViolation: (attemptId, type) =>
+    apiRequest(`/student/attempts/${attemptId}/violations`, {
+      method: 'POST',
+      body: JSON.stringify({ type }),
+    }),
+
+  /**
    * Submits answers and triggers atomic auto-grading.
    */
   submitAttempt: (attemptId, answers) =>

@@ -396,9 +396,20 @@ export default function SubjectDashboard() {
                           variant="secondary"
                           size="lg"
                           disabled
-                          className="opacity-50 cursor-not-allowed"
+                          className="opacity-65 cursor-not-allowed"
                         >
-                          {isArchived ? 'Diagnostic Unavailable (Archived)' : diagnostic.lockReason || 'Quiz Locked'}
+                          {isArchived
+                            ? 'Diagnostic Unavailable (Archived)'
+                            : diagnostic.accessStatus === 'LOCKED'
+                            ? 'Locked by Teacher'
+                            : diagnostic.accessStatus === 'NOT_OPEN_YET' && diagnostic.availableFrom
+                            ? `Opens ${new Date(diagnostic.availableFrom).toLocaleString(undefined, {
+                                month: 'short',
+                                day: 'numeric',
+                                hour: 'numeric',
+                                minute: '2-digit',
+                              })}`
+                            : diagnostic.lockReason || 'Quiz Locked'}
                         </Button>
                       ) : (
                         <Button
@@ -655,10 +666,19 @@ export default function SubjectDashboard() {
                                       variant="secondary"
                                       size="sm"
                                       disabled
-                                      className="w-full opacity-50 cursor-not-allowed"
+                                      className="w-full opacity-65 cursor-not-allowed"
                                     >
-                                      {quiz.accessStatus === 'NOT_OPEN_YET'
-                                        ? 'Not Open'
+                                      {quiz.accessStatus === 'LOCKED'
+                                        ? 'Locked by Teacher'
+                                        : quiz.accessStatus === 'NOT_OPEN_YET'
+                                        ? quiz.availableFrom
+                                          ? `Opens ${new Date(quiz.availableFrom).toLocaleString(undefined, {
+                                              month: 'short',
+                                              day: 'numeric',
+                                              hour: 'numeric',
+                                              minute: '2-digit',
+                                            })}`
+                                          : 'Not Open Yet'
                                         : quiz.accessStatus === 'CLOSED'
                                         ? 'Closed by Teacher'
                                         : isArchived

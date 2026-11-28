@@ -8,6 +8,15 @@ import java.time.Instant;
 public record UpdateClassAssessmentSettingRequest(
         Instant availableFrom,
         Instant availableUntil,
-        Boolean allowRetakes
-) {}
+        Boolean allowRetakes,
+        Boolean locked
+) {
+    public UpdateClassAssessmentSettingRequest(
+            Instant availableFrom,
+            Instant availableUntil,
+            Boolean allowRetakes
+    ) {
+        this(availableFrom, availableUntil, allowRetakes, null);
+    }
+}
 

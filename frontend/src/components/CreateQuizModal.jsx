@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Layers,
   List,
+  Lock,
   Search,
   X,
 } from 'lucide-react';
@@ -55,6 +56,9 @@ export default function CreateQuizModal({
   onTitleChange,
   timeLimit,
   onTimeLimitChange,
+  strictMode = false,
+  onStrictModeChange,
+  questionsLocked = false,
   description,
   onDescriptionChange,
   questions,
@@ -367,8 +371,51 @@ export default function CreateQuizModal({
             />
           </div>
 
+          {onStrictModeChange && (
+            <label
+              htmlFor="quiz-strict-mode-toggle"
+              className={`flex items-start gap-3 p-3 rounded-xl border-2 cursor-pointer transition-colors flex-shrink-0 ${
+                strictMode
+                  ? 'border-ink dark:border-chalkboard-borderStrong bg-highlighter-yellowSoft/70 dark:bg-amber-950/30'
+                  : 'border-ink/20 dark:border-chalkboard-borderSubtle bg-paper-warm/60 dark:bg-chalkboard-surface/50 hover:bg-paper-warm dark:hover:bg-chalkboard-surface'
+              }`}
+            >
+              <input
+                id="quiz-strict-mode-toggle"
+                type="checkbox"
+                checked={Boolean(strictMode)}
+                onChange={(e) => onStrictModeChange(e.target.checked)}
+                className="mt-0.5 w-4 h-4 accent-redpen rounded cursor-pointer flex-shrink-0"
+              />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5 text-xs font-mono font-bold text-ink dark:text-chalkboard-chalk">
+                  <Lock className="w-3.5 h-3.5 text-redpen shrink-0" aria-hidden="true" />
+                  <span>Strict / Proctored Mode</span>
+                  <span className="text-[10px] font-normal px-1.5 py-0.5 rounded bg-paper-card dark:bg-chalkboard-card border border-ink/20 text-ink-muted dark:text-chalkboard-muted">
+                    Optional
+                  </span>
+                </div>
+                <p className="text-[11px] text-ink-muted dark:text-chalkboard-muted mt-0.5 leading-snug">
+                  Requires fullscreen, logs tab switches &amp; fullscreen exits (flags attempt at 3+), and disables copy/paste during the quiz. Leave off for practice or pre-tests.
+                </p>
+              </div>
+            </label>
+          )}
+
           {/* Question Selector Section */}
           <div className="flex-1 min-h-0 flex flex-col space-y-2.5 border-t border-ink/10 dark:border-chalkboard-borderSubtle pt-3">
+            {questionsLocked ? (
+              <div className="p-4 rounded-xl border-2 border-amber-400 bg-highlighter-yellowSoft/70 dark:bg-amber-950/40 text-amber-950 dark:text-amber-200 text-xs space-y-2">
+                <div className="flex items-center gap-2 font-mono font-bold">
+                  <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>Questions Locked ({metrics.count} {metrics.count === 1 ? 'Question' : 'Questions'} • {metrics.totalPoints} pts)</span>
+                </div>
+                <p className="leading-relaxed">
+                  Students have already started or submitted this published quiz, so its question list cannot be changed. You can still update the title, time limit, description, and Strict Mode above, or duplicate the quiz to create a new version.
+                </p>
+              </div>
+            ) : (
+            <>
             {/* Live Summary Bar + All/Selected Tabs */}
             <div className="flex flex-wrap items-center justify-between gap-2 flex-shrink-0">
               <div className="inline-flex rounded-xl border border-ink/20 dark:border-chalkboard-borderSubtle bg-paper-warm dark:bg-chalkboard-surface p-0.5">
@@ -756,6 +803,8 @@ export default function CreateQuizModal({
                   })
                 )}
               </div>
+            )}
+            </>
             )}
           </div>
 

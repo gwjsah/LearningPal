@@ -47,6 +47,9 @@ public class Assessment {
     @Column(name = "randomize_choices", nullable = false)
     private boolean randomizeChoices = true;
 
+    @Column(name = "strict_mode")
+    private Boolean strictMode = false;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "created_by")
     private User createdBy;
@@ -166,6 +169,14 @@ public class Assessment {
 
     public void setRandomizeChoices(boolean randomizeChoices) {
         this.randomizeChoices = randomizeChoices;
+    }
+
+    public boolean isStrictMode() {
+        return Boolean.TRUE.equals(strictMode);
+    }
+
+    public void setStrictMode(boolean strictMode) {
+        this.strictMode = strictMode;
     }
 
     public User getCreatedBy() {

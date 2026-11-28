@@ -16,6 +16,8 @@ import {
   Bot,
   Loader2,
   Trash2,
+  ShieldAlert,
+  ShieldCheck,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { teacherService } from '../services/teacherService';
@@ -398,55 +400,101 @@ export default function TeacherAttemptReview() {
             {review && !loading && (
               <>
                 {/* Attempt Overview Card */}
-                <NotebookCard className="border-2 border-ink/20 dark:border-chalkboard-border shadow-notebook space-y-4">
-                  <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-1">
-                        <div className="min-w-0">
-                          <h2 className="text-xl sm:text-2xl font-bold text-ink dark:text-chalkboard-chalk">
-                            {review.assessmentTitle}
-                          </h2>
-                          <p className="text-xs text-ink-muted dark:text-chalkboard-muted font-mono mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                            <span>
-                              Student: <strong className="text-ink dark:text-chalkboard-chalk">{review.studentName}</strong>
+                <NotebookCard className="border-2 border-ink/20 dark:border-chalkboard-border shadow-notebook">
+                      <div className="flex flex-col gap-6">
+                        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                          <div className="min-w-0 space-y-1.5">
+                            <h2 className="text-xl sm:text-2xl font-bold text-ink dark:text-chalkboard-chalk">
+                              {review.assessmentTitle}
+                            </h2>
+                            <p className="text-xs text-ink-muted dark:text-chalkboard-muted font-mono flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                              <span>
+                                Student: <strong className="text-ink dark:text-chalkboard-chalk">{review.studentName}</strong>
+                              </span>
+                              <span className="break-all">({review.studentEmail})</span>
+                              <span>• Class: {review.className}</span>
+                            </p>
+                          </div>
+                          {(review.strictMode ||
+                            review.flagged ||
+                            review.timedOut ||
+                            (review.tabSwitchCount || 0) > 0 ||
+                            (review.fullscreenExitCount || 0) > 0) && (
+                            <span
+                              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border-2 text-xs font-mono font-bold shrink-0 ${
+                                review.flagged
+                                  ? 'bg-redpen-soft text-redpen-dark border-redpen dark:bg-red-950/60 dark:text-red-200'
+                                  : (review.tabSwitchCount || 0) + (review.fullscreenExitCount || 0) > 0
+                                  ? 'bg-highlighter-yellowSoft text-amber-950 border-amber-400 dark:bg-amber-950/50 dark:text-amber-200'
+                                  : 'bg-emerald-50 text-emerald-900 border-emerald-400 dark:bg-emerald-950/40 dark:text-emerald-200'
+                              }`}
+                            >
+                              {review.flagged || (review.tabSwitchCount || 0) + (review.fullscreenExitCount || 0) > 0 ? (
+                                <ShieldAlert className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                              ) : (
+                                <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                              )}
+                              <span>
+                                {review.flagged
+                                  ? 'Flagged (3+ violations)'
+                                  : (review.tabSwitchCount || 0) + (review.fullscreenExitCount || 0) > 0
+                                  ? 'Warnings Recorded'
+                                  : 'Proctored Clean'}
+                              </span>
                             </span>
-                            <span className="break-all">({review.studentEmail})</span>
-                            <span>• Class: {review.className}</span>
-                          </p>
+                          )}
                         </div>
-                  </div>
 
-                  {/* Score summary tiles */}
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    <div className="p-3 rounded-xl border border-ink/15 dark:border-chalkboard-borderSubtle bg-paper-warm/50 dark:bg-chalkboard-surface/50">
-                      <span className="text-[10px] font-mono uppercase text-ink-muted dark:text-chalkboard-muted block">Total Score</span>
-                      <span className="text-xl sm:text-2xl font-bold font-mono text-ink dark:text-chalkboard-chalk">
-                        {review.totalScore} / {review.maxScore}
-                      </span>
-                    </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                          <div className="px-[18px] py-4 rounded-xl border border-ink/15 dark:border-chalkboard-borderSubtle bg-paper-warm/50 dark:bg-chalkboard-surface/50 space-y-1.5">
+                            <span className="text-[10px] font-mono uppercase tracking-wider text-ink-muted dark:text-chalkboard-muted block">Total Score</span>
+                            <span className="text-xl sm:text-2xl font-bold font-mono text-ink dark:text-chalkboard-chalk block">
+                              {review.totalScore} / {review.maxScore}
+                            </span>
+                          </div>
+                          <div className="px-[18px] py-4 rounded-xl border border-ink/15 dark:border-chalkboard-borderSubtle bg-paper-warm/50 dark:bg-chalkboard-surface/50 space-y-1.5">
+                            <span className="text-[10px] font-mono uppercase tracking-wider text-ink-muted dark:text-chalkboard-muted block">Score Percent</span>
+                            <span className="text-xl sm:text-2xl font-bold font-mono text-emerald-700 dark:text-emerald-400 block">
+                              {review.percentage}%
+                            </span>
+                          </div>
+                          <div className="px-[18px] py-4 rounded-xl border border-ink/15 dark:border-chalkboard-borderSubtle bg-paper-warm/50 dark:bg-chalkboard-surface/50 space-y-1.5">
+                            <span className="text-[10px] font-mono uppercase tracking-wider text-ink-muted dark:text-chalkboard-muted block">Attempt Status</span>
+                            <span className="text-xs font-mono font-bold text-ink dark:text-chalkboard-chalk block">
+                              {review.awaitingTeacherGrading
+                                ? `Awaiting teacher grading (${review.ungradedEssayCount})`
+                                : review.status}
+                            </span>
+                          </div>
+                          <div className="px-[18px] py-4 rounded-xl border border-ink/15 dark:border-chalkboard-borderSubtle bg-paper-warm/50 dark:bg-chalkboard-surface/50 space-y-1.5">
+                            <span className="text-[10px] font-mono uppercase tracking-wider text-ink-muted dark:text-chalkboard-muted block">Submitted Date</span>
+                            <span className="text-xs font-mono text-ink-muted dark:text-chalkboard-muted block">
+                              {formatDate(review.submittedAt)}
+                            </span>
+                          </div>
+                        </div>
 
-                    <div className="p-3 rounded-xl border border-ink/15 dark:border-chalkboard-borderSubtle bg-paper-warm/50 dark:bg-chalkboard-surface/50">
-                      <span className="text-[10px] font-mono uppercase text-ink-muted dark:text-chalkboard-muted block">Score Percent</span>
-                      <span className="text-xl sm:text-2xl font-bold font-mono text-emerald-700 dark:text-emerald-400">
-                        {review.percentage}%
-                      </span>
-                    </div>
-
-                    <div className="p-3 rounded-xl border border-ink/15 dark:border-chalkboard-borderSubtle bg-paper-warm/50 dark:bg-chalkboard-surface/50">
-                      <span className="text-[10px] font-mono uppercase text-ink-muted dark:text-chalkboard-muted block">Attempt Status</span>
-                      <span className="text-xs font-mono font-bold text-ink dark:text-chalkboard-chalk mt-1 block">
-                        {review.awaitingTeacherGrading
-                          ? `Awaiting teacher grading (${review.ungradedEssayCount})`
-                          : review.status}
-                      </span>
-                    </div>
-
-                    <div className="p-3 rounded-xl border border-ink/15 dark:border-chalkboard-borderSubtle bg-paper-warm/50 dark:bg-chalkboard-surface/50">
-                      <span className="text-[10px] font-mono uppercase text-ink-muted dark:text-chalkboard-muted block">Submitted Date</span>
-                      <span className="text-xs font-mono text-ink-muted dark:text-chalkboard-muted mt-1 block">
-                        {formatDate(review.submittedAt)}
-                      </span>
-                    </div>
-                  </div>
-                </NotebookCard>
+                        {(review.strictMode ||
+                          review.flagged ||
+                          review.timedOut ||
+                          (review.tabSwitchCount || 0) > 0 ||
+                          (review.fullscreenExitCount || 0) > 0 ||
+                          (review.pasteAttemptCount || 0) > 0) && (
+                          <div className="pt-3 border-t border-dashed border-ink/15 dark:border-chalkboard-borderSubtle flex flex-wrap items-center justify-between gap-3 text-xs font-mono text-ink-muted dark:text-chalkboard-muted">
+                            <div className="flex flex-wrap items-center gap-4">
+                              <span>Tab switches: <strong className="text-ink dark:text-chalkboard-chalk">{review.tabSwitchCount || 0}</strong></span>
+                              <span>Fullscreen exits: <strong className="text-ink dark:text-chalkboard-chalk">{review.fullscreenExitCount || 0}</strong></span>
+                              <span>Paste attempts: <strong className="text-ink dark:text-chalkboard-chalk">{review.pasteAttemptCount || 0}</strong></span>
+                            </div>
+                            {review.timedOut && (
+                              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-ink/10 dark:bg-chalkboard-surface border border-ink/25 text-ink dark:text-chalkboard-chalk">
+                                Submitted Past Time Limit
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </NotebookCard>
 
                 {/* Questions & Grading Forms */}
                 <div className="space-y-6">

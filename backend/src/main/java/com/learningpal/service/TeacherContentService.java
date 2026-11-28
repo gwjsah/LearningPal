@@ -27,6 +27,7 @@ public class TeacherContentService {
     private final AnswerRepository answerRepository;
     private final AttemptRepository attemptRepository;
     private final ClassEntityRepository classEntityRepository;
+    private final ClassAssessmentSettingRepository classAssessmentSettingRepository;
     private final QuestionAcceptedAnswerRepository acceptedAnswerRepository;
     private final EssayRubricCriterionRepository rubricCriterionRepository;
     private final TenantAccess tenantAccess;
@@ -43,6 +44,7 @@ public class TeacherContentService {
             AnswerRepository answerRepository,
             AttemptRepository attemptRepository,
             ClassEntityRepository classEntityRepository,
+            ClassAssessmentSettingRepository classAssessmentSettingRepository,
             QuestionAcceptedAnswerRepository acceptedAnswerRepository,
             EssayRubricCriterionRepository rubricCriterionRepository,
             TenantAccess tenantAccess
@@ -58,6 +60,7 @@ public class TeacherContentService {
         this.answerRepository = answerRepository;
         this.attemptRepository = attemptRepository;
         this.classEntityRepository = classEntityRepository;
+        this.classAssessmentSettingRepository = classAssessmentSettingRepository;
         this.acceptedAnswerRepository = acceptedAnswerRepository;
         this.rubricCriterionRepository = rubricCriterionRepository;
         this.tenantAccess = tenantAccess;
@@ -873,6 +876,7 @@ public class TeacherContentService {
                 AssessmentStatus.DRAFT, kind, teacher
         );
         assessment.setTimeLimitMinutes(request.timeLimitMinutes());
+        assessment.setStrictMode(Boolean.TRUE.equals(request.strictMode()));
 
         Assessment saved = assessmentRepository.save(assessment);
         setQuizQuestions(saved, subject, request.questionIds());
@@ -893,8 +897,15 @@ public class TeacherContentService {
         }
 
         long attemptCount = attemptRepository.countByAssessment(assessment);
-        if (assessment.getStatus() == AssessmentStatus.PUBLISHED && attemptCount > 0) {
-            throw new BadRequestException("Published quiz has student attempts and its questions cannot be changed. Duplicate as a new draft or archive it.");
+        boolean questionsLocked = assessment.getStatus() == AssessmentStatus.PUBLISHED && attemptCount > 0;
+        if (questionsLocked) {
+            List<Long> existingQuestionIds = assessmentQuestionRepository.findByAssessmentOrderByPositionAsc(assessment)
+                    .stream()
+                    .map(aq -> aq.getQuestion().getId())
+                    .toList();
+            if (!existingQuestionIds.equals(request.questionIds())) {
+                throw new BadRequestException("Published quiz has student attempts and its questions cannot be changed. Duplicate as a new draft or archive it.");
+            }
         }
 
         String trimmedTitle = request.title().trim();
@@ -908,9 +919,12 @@ public class TeacherContentService {
             assessment.setKind(request.kind());
         }
         assessment.setTimeLimitMinutes(request.timeLimitMinutes());
+        assessment.setStrictMode(Boolean.TRUE.equals(request.strictMode()));
 
         Assessment saved = assessmentRepository.save(assessment);
-        setQuizQuestions(saved, subject, request.questionIds());
+        if (!questionsLocked) {
+            setQuizQuestions(saved, subject, request.questionIds());
+        }
 
         List<QuizQuestionItemDto> questions = assessmentQuestionRepository.findByAssessmentOrderByPositionAsc(saved)
                 .stream().map(QuizQuestionItemDto::fromEntity).toList();
@@ -934,6 +948,16 @@ public class TeacherContentService {
 
         assessment.setStatus(AssessmentStatus.PUBLISHED);
         Assessment saved = assessmentRepository.save(assessment);
+
+        // Lock by default for every class section under this subject until the teacher opens or schedules it
+        List<ClassEntity> subjectClasses = classEntityRepository.findBySubject(subject);
+        for (ClassEntity cls : subjectClasses) {
+            if (classAssessmentSettingRepository.findByClassEntityAndAssessment(cls, saved).isEmpty()) {
+                classAssessmentSettingRepository.save(
+                        new ClassAssessmentSetting(cls, saved, null, null, true, true)
+                );
+            }
+        }
 
         long attemptCount = attemptRepository.countByAssessment(saved);
         List<QuizQuestionItemDto> questions = assessmentQuestionRepository.findByAssessmentOrderByPositionAsc(saved)
@@ -983,6 +1007,7 @@ public class TeacherContentService {
                 subject, dupTitle, existing.getDescription(), AssessmentStatus.DRAFT, existing.getKind(), teacher
         );
         duplicated.setTimeLimitMinutes(existing.getTimeLimitMinutes());
+        duplicated.setStrictMode(existing.isStrictMode());
         Assessment saved = assessmentRepository.save(duplicated);
 
         List<AssessmentQuestion> existingAqs = assessmentQuestionRepository.findByAssessmentOrderByPositionAsc(existing);

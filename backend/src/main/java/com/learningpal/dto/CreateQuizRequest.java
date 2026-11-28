@@ -19,6 +19,18 @@ public record CreateQuizRequest(
 
         Integer timeLimitMinutes,
 
+        Boolean strictMode,
+
         @NotEmpty(message = "A quiz must contain at least one question")
         List<Long> questionIds
-) {}
+) {
+    public CreateQuizRequest(
+            String title,
+            String description,
+            AssessmentKind kind,
+            Integer timeLimitMinutes,
+            List<Long> questionIds
+    ) {
+        this(title, description, kind, timeLimitMinutes, false, questionIds);
+    }
+}

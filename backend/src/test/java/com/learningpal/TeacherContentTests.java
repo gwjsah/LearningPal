@@ -448,6 +448,14 @@ public class TeacherContentTests {
                 teacherContentService.updateQuiz(teacherA.getEmail(), subj.id(), quiz.id(),
                         new UpdateQuizRequest("Attempt change", "desc", AssessmentKind.QUIZ, 30, List.of(q1.id()))));
 
+        // Updating settings/metadata on published quiz with attempts (keeping same questions) -> allowed!
+        TeacherQuizDto updatedPublishedMeta = teacherContentService.updateQuiz(teacherA.getEmail(), subj.id(), quiz.id(),
+                new UpdateQuizRequest("Sort Quiz Final (Proctored)", "Updated instructions", AssessmentKind.QUIZ, 45, true, List.of(q1.id(), q2.id())));
+        assertEquals("Sort Quiz Final (Proctored)", updatedPublishedMeta.title());
+        assertEquals(45, updatedPublishedMeta.timeLimitMinutes());
+        assertTrue(updatedPublishedMeta.strictMode());
+        assertEquals(2, updatedPublishedMeta.questions().size());
+
         // Attempting to unpublish quiz with attempts -> rejected!
         assertThrows(RuntimeException.class, () ->
                 teacherContentService.unpublishQuiz(teacherA.getEmail(), subj.id(), quiz.id()));

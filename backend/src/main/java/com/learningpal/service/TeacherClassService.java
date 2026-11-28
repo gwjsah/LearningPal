@@ -567,11 +567,12 @@ public class TeacherClassService {
             Instant availableFrom = hasCustom ? setting.getAvailableFrom() : a.getAvailableFrom();
             Instant availableUntil = hasCustom ? setting.getAvailableUntil() : a.getAvailableUntil();
             boolean allowRetakes = hasCustom ? setting.isAllowRetakes() : true;
+            boolean locked = hasCustom && setting.isLocked();
             int totalQuestions = (int) assessmentQuestionRepository.countByAssessmentId(a.getId());
             int attemptCount = attemptCountByAssessment.getOrDefault(a.getId(), 0);
             int submittedStudentCount = submittedStudentsByAssessment.getOrDefault(a.getId(), Set.of()).size();
             int ungradedCount = ungradedByAssessment.getOrDefault(a.getId(), 0);
-            String status = resolveClassAssessmentStatus(a, availableFrom, availableUntil, now);
+            String status = resolveClassAssessmentStatus(a, availableFrom, availableUntil, locked, now);
 
             result.add(new TeacherClassAssessmentDto(
                     a.getId(),
@@ -587,7 +588,8 @@ public class TeacherClassService {
                     totalQuestions,
                     attemptCount,
                     enrolledCount,
-                    submittedStudentCount
+                    submittedStudentCount,
+                    locked
             ));
         }
         return result;
@@ -631,7 +633,8 @@ public class TeacherClassService {
                 .orElse(null);
         Instant availableFrom = setting != null ? setting.getAvailableFrom() : assessment.getAvailableFrom();
         Instant availableUntil = setting != null ? setting.getAvailableUntil() : assessment.getAvailableUntil();
-        String assessmentStatus = resolveClassAssessmentStatus(assessment, availableFrom, availableUntil, Instant.now());
+        boolean locked = setting != null && setting.isLocked();
+        String assessmentStatus = resolveClassAssessmentStatus(assessment, availableFrom, availableUntil, locked, Instant.now());
 
         List<User> enrolledStudents = enrollmentRepository.findByClassEntityOrderByEnrolledAtDesc(cls).stream()
                 .map(Enrollment::getStudent)
@@ -650,6 +653,7 @@ public class TeacherClassService {
         int gradedCount = 0;
         int inProgressCount = 0;
         int notStartedCount = 0;
+        int flaggedCount = 0;
         List<Double> submittedPercentages = new ArrayList<>();
 
         for (User student : enrolledStudents) {
@@ -672,9 +676,18 @@ public class TeacherClassService {
                         null,
                         totalPoints,
                         null,
-                        0
+                        0,
+                        0,
+                        0,
+                        0,
+                        false,
+                        false
                 ));
                 continue;
+            }
+
+            if (targetAttempt.isFlagged()) {
+                flaggedCount++;
             }
 
             if (targetAttempt.getStatus() != AttemptStatus.SUBMITTED) {
@@ -693,7 +706,12 @@ public class TeacherClassService {
                         null,
                         totalPoints,
                         null,
-                        0
+                        0,
+                        targetAttempt.getTabSwitchCount(),
+                        targetAttempt.getFullscreenExitCount(),
+                        targetAttempt.getPasteAttemptCount(),
+                        targetAttempt.isFlagged(),
+                        targetAttempt.isTimedOut()
                 ));
                 continue;
             }
@@ -743,7 +761,12 @@ public class TeacherClassService {
                     finalScore,
                     maxScore,
                     percentage,
-                    ungradedEssays
+                    ungradedEssays,
+                    targetAttempt.getTabSwitchCount(),
+                    targetAttempt.getFullscreenExitCount(),
+                    targetAttempt.getPasteAttemptCount(),
+                    targetAttempt.isFlagged(),
+                    targetAttempt.isTimedOut()
             ));
         }
 
@@ -784,6 +807,8 @@ public class TeacherClassService {
                 inProgressCount,
                 notStartedCount,
                 classAverage,
+                assessment.isStrictMode(),
+                flaggedCount,
                 rows
         );
     }
@@ -842,6 +867,12 @@ public class TeacherClassService {
         if (request.allowRetakes() != null) {
             setting.setAllowRetakes(request.allowRetakes());
         }
+        if (request.locked() != null) {
+            setting.setLocked(request.locked());
+        } else {
+            // Saving a schedule window unlocks the class so the configured schedule takes effect
+            setting.setLocked(false);
+        }
 
         ClassAssessmentSetting saved = classAssessmentSettingRepository.save(setting);
         List<Attempt> submittedForAssessment = attemptRepository.findByClassId(cls.getId()).stream()
@@ -857,6 +888,7 @@ public class TeacherClassService {
                 assessment,
                 saved.getAvailableFrom(),
                 saved.getAvailableUntil(),
+                saved.isLocked(),
                 Instant.now());
 
         int enrolledCount = (int) enrollmentRepository.countByClassEntity(cls);
@@ -881,7 +913,8 @@ public class TeacherClassService {
                 totalQuestions,
                 submittedForAssessment.size(),
                 enrolledCount,
-                submittedStudentCount
+                submittedStudentCount,
+                saved.isLocked()
         );
     }
 
@@ -895,9 +928,13 @@ public class TeacherClassService {
             Assessment assessment,
             Instant availableFrom,
             Instant availableUntil,
+            boolean locked,
             Instant now) {
         if (assessment.getStatus() != AssessmentStatus.PUBLISHED) {
             return assessment.getStatus().name();
+        }
+        if (locked) {
+            return "LOCKED";
         }
         if (availableUntil != null && now.isAfter(availableUntil)) {
             return "CLOSED";
@@ -1177,7 +1214,13 @@ public class TeacherClassService {
                 attempt.getSubmittedAt(),
                 answerReviews,
                 ungradedEssayCount > 0,
-                ungradedEssayCount
+                ungradedEssayCount,
+                attempt.getAssessment().isStrictMode(),
+                attempt.getTabSwitchCount(),
+                attempt.getFullscreenExitCount(),
+                attempt.getPasteAttemptCount(),
+                attempt.isFlagged(),
+                attempt.isTimedOut()
         );
     }
 

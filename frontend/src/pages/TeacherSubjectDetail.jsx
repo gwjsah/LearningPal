@@ -123,6 +123,7 @@ export default function TeacherSubjectDetail() {
   const [quizDescription, setQuizDescription] = useState('');
   const [quizKind, setQuizKind] = useState('QUIZ');
   const [quizTimeLimit, setQuizTimeLimit] = useState(30);
+  const [quizStrictMode, setQuizStrictMode] = useState(false);
   const [quizSelectedQuestionIds, setQuizSelectedQuestionIds] = useState([]);
   const [quizModalLoading, setQuizModalLoading] = useState(false);
   const [quizModalError, setQuizModalError] = useState('');
@@ -638,6 +639,7 @@ export default function TeacherSubjectDetail() {
     setQuizDescription('');
     setQuizKind('QUIZ');
     setQuizTimeLimit(30);
+    setQuizStrictMode(false);
     setQuizSelectedQuestionIds([]);
     setQuizModalError('');
     setQuizModal({ mode: 'create' });
@@ -648,6 +650,7 @@ export default function TeacherSubjectDetail() {
     setQuizDescription(quiz.description || '');
     setQuizKind(quiz.kind || 'QUIZ');
     setQuizTimeLimit(quiz.timeLimitMinutes || 30);
+    setQuizStrictMode(Boolean(quiz.strictMode));
     setQuizSelectedQuestionIds(quiz.questions ? quiz.questions.map((q) => q.questionId) : []);
     setQuizModalError('');
     setQuizModal({ mode: 'edit', quiz });
@@ -670,6 +673,7 @@ export default function TeacherSubjectDetail() {
       description: quizDescription.trim() || null,
       kind: quizKind,
       timeLimitMinutes: Number(quizTimeLimit) > 0 ? Number(quizTimeLimit) : 30,
+      strictMode: Boolean(quizStrictMode),
       questionIds: quizSelectedQuestionIds,
     };
 
@@ -697,7 +701,7 @@ export default function TeacherSubjectDetail() {
   const handlePublishQuiz = (quiz) => {
     setConfirmState({
       title: 'Publish Quiz',
-      message: `Publish "${quiz.title}"? Students in your classes will immediately be able to take it.`,
+      message: `Publish "${quiz.title}"? It will be locked by default for each class section until you click Open or set a schedule in the class's Assessments tab.`,
       confirmLabel: 'Publish Quiz',
       variant: 'primary',
       loadingLabel: 'Publishing…',
@@ -705,7 +709,7 @@ export default function TeacherSubjectDetail() {
         try {
           const published = await teacherService.publishQuiz(subjectId, quiz.id);
           setQuizzes((prev) => prev.map((q) => (q.id === published.id ? published : q)));
-          showToast(`Quiz "${quiz.title}" is now PUBLISHED!`);
+          showToast(`Quiz "${quiz.title}" published (locked by default per class).`);
         } catch (err) {
           setError(err.message || 'Failed to publish quiz.');
         }
@@ -1928,9 +1932,14 @@ export default function TeacherSubjectDetail() {
                             )}
                           </div>
 
-                          <div className="flex items-center gap-4 text-xs font-mono text-ink-muted dark:text-chalkboard-muted pt-1">
+                          <div className="flex flex-wrap items-center gap-3 text-xs font-mono text-ink-muted dark:text-chalkboard-muted pt-1">
                             <span>{quiz.questionCount} questions</span>
                             <span>{quiz.timeLimitMinutes || 30} mins</span>
+                            {quiz.strictMode && (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-highlighter-yellowSoft text-amber-950 border border-amber-400 dark:bg-amber-950/60 dark:text-amber-200 dark:border-amber-700">
+                                Strict Mode
+                              </span>
+                            )}
                           </div>
                         </div>
 
@@ -1967,6 +1976,14 @@ export default function TeacherSubjectDetail() {
 
                             {quiz.status === 'PUBLISHED' && (
                               <>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenEditQuiz(quiz)}
+                                  className="px-2.5 py-1 text-xs font-bold rounded-lg border border-ink/15 dark:border-chalkboard-borderSubtle hover:bg-paper-warm dark:hover:bg-chalkboard-surface text-ink dark:text-chalkboard-chalk transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crayon-red/70 cursor-pointer"
+                                  title={quiz.attemptCount > 0 ? 'Edit quiz settings (questions locked due to attempts)' : 'Edit quiz'}
+                                >
+                                  Edit
+                                </button>
                                 {quiz.attemptCount === 0 && (
                                   <button
                                     type="button"
@@ -2772,6 +2789,13 @@ export default function TeacherSubjectDetail() {
             onTitleChange={setQuizTitle}
             timeLimit={quizTimeLimit}
             onTimeLimitChange={setQuizTimeLimit}
+            strictMode={quizStrictMode}
+            onStrictModeChange={setQuizStrictMode}
+            questionsLocked={
+              quizModal.mode === 'edit' &&
+              quizModal.quiz?.status === 'PUBLISHED' &&
+              (quizModal.quiz?.attemptCount || 0) > 0
+            }
             description={quizDescription}
             onDescriptionChange={setQuizDescription}
             questions={questions}

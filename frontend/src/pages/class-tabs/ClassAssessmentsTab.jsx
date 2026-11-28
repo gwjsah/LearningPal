@@ -27,6 +27,8 @@ export default function ClassAssessmentsTab({
   assessments = [],
   onOpenScheduleModal,
   onOpenUnlockModal,
+  onToggleLock,
+  actionLoading = false,
 }) {
   const navigate = useNavigate();
   const [searchQuery, setSearchQuery] = useState('');
@@ -90,10 +92,10 @@ export default function ClassAssessmentsTab({
         <div className="flex flex-wrap items-center gap-1.5">
           {[
             { id: 'ALL', label: `All (${assessments.length})` },
-            { id: 'PUBLISHED', label: `Published (${countByStatus('PUBLISHED')})` },
+            { id: 'PUBLISHED', label: `Open (${countByStatus('PUBLISHED')})` },
+            { id: 'LOCKED', label: `Locked (${countByStatus('LOCKED')})` },
             { id: 'SCHEDULED', label: `Scheduled (${countByStatus('SCHEDULED')})` },
             { id: 'CLOSED', label: `Closed (${countByStatus('CLOSED')})` },
-            { id: 'DRAFT', label: `Draft (${countByStatus('DRAFT')})` },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -184,6 +186,7 @@ export default function ClassAssessmentsTab({
             <tbody className="divide-y divide-ink/10 dark:divide-chalkboard-borderSubtle">
               {paginatedAssessments.map((asm) => {
                 const isPublished = asm.status === 'PUBLISHED';
+                const isLocked = asm.status === 'LOCKED' || Boolean(asm.locked);
                 const isClosed = asm.status === 'CLOSED';
                 const isScheduled = asm.status === 'SCHEDULED';
                 const retakesAllowed = asm.allowRetakes ?? true;
@@ -220,7 +223,9 @@ export default function ClassAssessmentsTab({
                     <NotebookTableCell align="center">
                       <span
                         className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase border ${
-                          isPublished
+                          isLocked
+                            ? 'bg-redpen-soft text-redpen-dark border-redpen/40 dark:bg-red-950/60 dark:text-red-300 dark:border-red-700'
+                            : isPublished
                             ? 'bg-emerald-100 text-emerald-900 border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800'
                             : isScheduled
                             ? 'bg-highlighter-yellowSoft text-amber-900 border-amber-300 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800'
@@ -229,19 +234,23 @@ export default function ClassAssessmentsTab({
                             : 'bg-paper-warm dark:bg-chalkboard-surface text-ink-muted dark:text-chalkboard-muted border-ink/20 dark:border-chalkboard-borderSubtle'
                         }`}
                       >
-                        {isPublished ? (
+                        {isLocked ? (
+                          <Lock className="w-3 h-3 text-redpen dark:text-red-300" aria-hidden="true" />
+                        ) : isPublished ? (
                           <CheckCircle2 className="w-3 h-3 text-emerald-700 dark:text-emerald-300" aria-hidden="true" />
                         ) : isScheduled ? (
                           <Clock className="w-3 h-3 text-amber-700 dark:text-amber-300" aria-hidden="true" />
                         ) : null}
-                        <span>{asm.status}</span>
+                        <span>{isPublished ? 'OPEN' : asm.status}</span>
                       </span>
                     </NotebookTableCell>
 
                     {/* Window / Dates */}
                     <NotebookTableCell align="center">
                       <div className="text-[11px] font-mono text-ink-muted dark:text-chalkboard-muted space-y-0.5">
-                        {asm.availableFrom || asm.availableUntil ? (
+                        {isLocked ? (
+                          <span className="text-redpen-dark dark:text-red-300 font-bold">Locked by teacher</span>
+                        ) : asm.availableFrom || asm.availableUntil ? (
                           <>
                             <div>From: {formatDate(asm.availableFrom)}</div>
                             <div>Until: {formatDate(asm.availableUntil)}</div>
@@ -307,6 +316,35 @@ export default function ClassAssessmentsTab({
                           <span>Submissions</span>
                           <ArrowRight className="w-3 h-3" aria-hidden="true" />
                         </button>
+
+                        {onToggleLock && (
+                          <button
+                            type="button"
+                            disabled={actionLoading}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onToggleLock(asm);
+                            }}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold border transition-colors cursor-pointer disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-redpen ${
+                              isLocked
+                                ? 'border-emerald-500 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200 dark:border-emerald-700'
+                                : 'border-redpen/40 bg-redpen-soft/60 hover:bg-redpen-soft text-redpen-dark dark:bg-red-950/50 dark:text-red-300 dark:border-red-700'
+                            }`}
+                            title={isLocked ? 'Open this assessment immediately for this class' : 'Lock this assessment for this class'}
+                          >
+                            {isLocked ? (
+                              <>
+                                <Unlock className="w-3 h-3" aria-hidden="true" />
+                                <span>Open</span>
+                              </>
+                            ) : (
+                              <>
+                                <Lock className="w-3 h-3" aria-hidden="true" />
+                                <span>Lock</span>
+                              </>
+                            )}
+                          </button>
+                        )}
 
                         <button
                           type="button"

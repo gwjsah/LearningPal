@@ -19,6 +19,11 @@ public record StudentSubmissionRowDto(
         Double finalScore,
         Double maxScore,
         Double percentage,
-        int ungradedEssayCount
+        int ungradedEssayCount,
+        int tabSwitchCount,
+        int fullscreenExitCount,
+        int pasteAttemptCount,
+        boolean flagged,
+        boolean timedOut
 ) {
 }

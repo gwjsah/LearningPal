@@ -151,6 +151,7 @@ public class StudentAssessmentService {
                     ? access.getExtendedUntil()
                     : (setting != null ? setting.getAvailableUntil() : a.getAvailableUntil());
             boolean allowRetakes = setting != null ? setting.isAllowRetakes() : true;
+            boolean isClassLocked = setting != null && setting.isLocked();
             boolean retakeUnlocked = access != null && access.isReopened();
 
             boolean hasSubmitted = attempts.stream().anyMatch(att -> att.getStatus() == AttemptStatus.SUBMITTED);
@@ -163,6 +164,10 @@ public class StudentAssessmentService {
             if (activeClassOpt.isEmpty()) {
                 accessStatus = "CLASS_ARCHIVED";
                 lockReason = "This class is archived. New attempts cannot be started.";
+                canStart = false;
+            } else if (isClassLocked) {
+                accessStatus = "LOCKED";
+                lockReason = "Locked by your teacher until class schedule.";
                 canStart = false;
             } else if (availableFrom != null && now.isBefore(availableFrom)) {
                 accessStatus = "NOT_OPEN_YET";
@@ -197,7 +202,9 @@ public class StudentAssessmentService {
                     accessStatus,
                     lockReason,
                     canStart,
-                    awaitingGrading
+                    awaitingGrading,
+                    availableFrom,
+                    availableUntil
             ));
         }
         return list;
@@ -246,8 +253,12 @@ public class StudentAssessmentService {
                 ? access.getExtendedUntil()
                 : (setting != null ? setting.getAvailableUntil() : assessment.getAvailableUntil());
         boolean allowRetakes = setting != null ? setting.isAllowRetakes() : true;
+        boolean isClassLocked = setting != null && setting.isLocked();
         boolean retakeUnlocked = access != null && access.isReopened();
 
+        if (isClassLocked) {
+            throw new BadRequestException("This assessment is currently locked by your teacher.");
+        }
         if (availableFrom != null && now.isBefore(availableFrom)) {
             throw new BadRequestException("This assessment is not open yet (opens at " + availableFrom + ").");
         }
@@ -316,7 +327,61 @@ public class StudentAssessmentService {
                 assessment.getTitle(),
                 assessment.getDescription(),
                 attempt.getAttemptNumber(),
-                questions
+                questions,
+                attempt.getStartedAt(),
+                assessment.getTimeLimitMinutes(),
+                assessment.isStrictMode(),
+                attempt.getTabSwitchCount(),
+                attempt.getFullscreenExitCount(),
+                attempt.getPasteAttemptCount(),
+                attempt.isFlagged()
+        );
+    }
+
+    /**
+     * Records an integrity violation (tab switch, fullscreen exit, or paste attempt)
+     * for an IN_PROGRESS attempt owned by the calling student.
+     * Automatically flags the attempt when focus violations reach 3 or more.
+     */
+    @Transactional
+    public ViolationSummaryDto recordViolation(Long attemptId, RecordViolationRequest request, String studentEmail) {
+        User student = getStudentByEmail(studentEmail);
+        Attempt attempt = attemptRepository.findById(attemptId)
+                .orElseThrow(() -> new ResourceNotFoundException("Resource not found"));
+
+        if (!attempt.getStudent().getId().equals(student.getId())) {
+            throw new ResourceNotFoundException("Resource not found");
+        }
+
+        if (!enrollmentRepository.existsByStudentAndSubject(student, attempt.getAssessment().getSubject())) {
+            throw new ResourceNotFoundException("Resource not found");
+        }
+
+        if (attempt.getStatus() != AttemptStatus.IN_PROGRESS) {
+            throw new BadRequestException("Cannot record violation on a finalized attempt.");
+        }
+
+        String normalized = request.type() != null ? request.type().trim().toUpperCase(Locale.ROOT) : "";
+        switch (normalized) {
+            case "TAB_SWITCH" -> attempt.setTabSwitchCount(Math.min(999, attempt.getTabSwitchCount() + 1));
+            case "FULLSCREEN_EXIT" -> attempt.setFullscreenExitCount(Math.min(999, attempt.getFullscreenExitCount() + 1));
+            case "PASTE_ATTEMPT" -> attempt.setPasteAttemptCount(Math.min(999, attempt.getPasteAttemptCount() + 1));
+            default -> throw new BadRequestException("Unsupported violation type: " + request.type());
+        }
+
+        if (attempt.getTotalFocusViolations() >= 3) {
+            attempt.setFlagged(true);
+        }
+
+        attemptRepository.save(attempt);
+
+        return new ViolationSummaryDto(
+                attempt.getId(),
+                attempt.getTabSwitchCount(),
+                attempt.getFullscreenExitCount(),
+                attempt.getPasteAttemptCount(),
+                attempt.getTotalFocusViolations(),
+                attempt.isFlagged()
         );
     }
 
@@ -337,6 +402,15 @@ public class StudentAssessmentService {
         // Enrollment enforcement
         if (!enrollmentRepository.existsByStudentAndSubject(student, attempt.getAssessment().getSubject())) {
             throw new ResourceNotFoundException("Resource not found");
+        }
+
+        // Server-side time limit check (marks timedOut if submitted at or past deadline)
+        Integer timeLimitMinutes = attempt.getAssessment().getTimeLimitMinutes();
+        if (timeLimitMinutes != null && timeLimitMinutes > 0 && attempt.getStartedAt() != null) {
+            Instant deadline = attempt.getStartedAt().plusSeconds(timeLimitMinutes * 60L);
+            if (!Instant.now().isBefore(deadline)) {
+                attempt.setTimedOut(true);
+            }
         }
 
         gradingService.gradeAndSubmit(attempt, request.answers());
