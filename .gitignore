@@ -41,6 +41,7 @@ application.properties
 # Agent tooling & local skills cache
 .agents/
 .claude/
+.gemini/
 .impeccable/
 frontend/.impeccable/
 skills-lock.json

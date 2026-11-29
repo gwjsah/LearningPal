@@ -21,6 +21,7 @@ public interface StudentTopicMasteryRepository extends JpaRepository<StudentTopi
     List<StudentTopicMastery> findByStudentIdOrderByTopicDisplayOrderAsc(Long studentId);
     Optional<StudentTopicMastery> findByStudentAndTopic(User student, Topic topic);
     Optional<StudentTopicMastery> findByStudentIdAndTopicId(Long studentId, Long topicId);
+    Optional<StudentTopicMastery> findByStudentIdAndClassroomIsNullAndTopicId(Long studentId, Long topicId);
 
     // Class-scoped mastery queries
     Optional<StudentTopicMastery> findByStudentAndClassroomAndTopic(User student, ClassEntity classroom, Topic topic);

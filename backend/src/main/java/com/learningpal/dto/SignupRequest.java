@@ -5,6 +5,7 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 
 /**
  * Incoming request payload for public user signup.
@@ -13,10 +14,12 @@ import jakarta.validation.constraints.Pattern;
 public class SignupRequest {
 
     @NotBlank(message = "Full name is required")
+    @Size(max = 120, message = "Full name must be 120 characters or fewer")
     private String fullName;
 
     @NotBlank(message = "Email is required")
     @Email(message = "A valid email address is required")
+    @Size(max = 254, message = "Email must be 254 characters or fewer")
     private String email;
 
     @NotBlank(message = "Password is required")
@@ -30,6 +33,7 @@ public class SignupRequest {
     private Role role;
 
     @NotBlank(message = "Institution code is required")
+    @Size(max = 64, message = "Institution code must be 64 characters or fewer")
     private String institutionCode;
 
     private String palName;

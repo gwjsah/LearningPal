@@ -198,22 +198,46 @@ public class GapAnalysisService {
         if (classroom.getSubject() != null) {
             topics = topicRepository.findBySubjectOrderByDisplayOrderAsc(classroom.getSubject());
         } else {
-            topics = topicRepository.findAllByOrderByDisplayOrderAsc();
+            topics = List.of();
         }
 
         return buildProgressResponse(student, classroom, topics);
     }
 
     /**
-     * Retrieves overall student progress across all curriculum topics.
+     * Retrieves student progress scoped strictly to subjects in the student's institution-matched enrollments.
      */
     @Transactional(readOnly = true)
     public StudentProgressResponseDto getStudentProgress(String studentEmail) {
         User student = userRepository.findByEmail(studentEmail)
                 .orElseThrow(() -> new ResourceNotFoundException("Student not found: " + studentEmail));
 
-        List<Topic> topics = topicRepository.findAllByOrderByDisplayOrderAsc();
+        Map<Long, Subject> enrolledSubjects = new LinkedHashMap<>();
+        for (Enrollment e : enrollmentRepository.findByStudentOrderedForDashboard(student)) {
+            if (e.getClassEntity() != null && e.getClassEntity().getSubject() != null) {
+                Subject subj = e.getClassEntity().getSubject();
+                if (isSubjectVisibleToStudent(subj, student)) {
+                    enrolledSubjects.putIfAbsent(subj.getId(), subj);
+                }
+            }
+        }
+
+        List<Topic> topics = new ArrayList<>();
+        for (Subject subj : enrolledSubjects.values()) {
+            topics.addAll(topicRepository.findBySubjectOrderByDisplayOrderAsc(subj));
+        }
         return buildProgressResponse(student, null, topics);
+    }
+
+    private boolean isSubjectVisibleToStudent(Subject subject, User student) {
+        if (subject == null) {
+            return false;
+        }
+        if (subject.getOwner() != null && subject.getOwner().getInstitution() != null) {
+            Institution studentInst = student.getInstitution();
+            return studentInst != null && subject.getOwner().getInstitution().getId().equals(studentInst.getId());
+        }
+        return true;
     }
 
     /**
@@ -228,11 +252,8 @@ public class GapAnalysisService {
         Subject subject = subjectRepository.findById(subjectId)
                 .orElseThrow(() -> new ResourceNotFoundException("Resource not found"));
 
-        Institution studentInst = student.getInstitution();
-        if (subject.getOwner() != null && subject.getOwner().getInstitution() != null) {
-            if (studentInst == null || !subject.getOwner().getInstitution().getId().equals(studentInst.getId())) {
-                throw new ResourceNotFoundException("Resource not found");
-            }
+        if (!isSubjectVisibleToStudent(subject, student)) {
+            throw new ResourceNotFoundException("Resource not found");
         }
 
         if (!enrollmentRepository.existsByStudentAndSubject(student, subject)) {
@@ -341,7 +362,12 @@ public class GapAnalysisService {
         }
 
         Topic topic = topicRepository.findById(topicId)
-                .orElseThrow(() -> new ResourceNotFoundException("Topic not found: " + topicId));
+                .orElseThrow(() -> new ResourceNotFoundException("Resource not found"));
+
+        if (classroom.getSubject() == null || topic.getSubject() == null
+                || !topic.getSubject().getId().equals(classroom.getSubject().getId())) {
+            throw new ResourceNotFoundException("Resource not found");
+        }
 
         StudentTopicMastery mastery = studentTopicMasteryRepository
                 .findByStudentAndClassroomAndTopic(student, classroom, topic)

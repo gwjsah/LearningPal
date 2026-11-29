@@ -67,6 +67,9 @@ public class AdminService {
         if (user.getRole() != Role.TEACHER) {
             throw new BadRequestException("User with id " + id + " is not a teacher");
         }
+        if (user.getStatus() != UserStatus.PENDING) {
+            throw new BadRequestException("Only pending teacher accounts can be approved");
+        }
 
         user.setStatus(UserStatus.ACTIVE);
         userRepository.save(user);
@@ -88,6 +91,9 @@ public class AdminService {
 
         if (user.getRole() != Role.TEACHER) {
             throw new BadRequestException("User with id " + id + " is not a teacher");
+        }
+        if (user.getStatus() != UserStatus.PENDING) {
+            throw new BadRequestException("Only pending teacher accounts can be rejected");
         }
 
         user.setStatus(UserStatus.REJECTED);
@@ -137,6 +143,9 @@ public class AdminService {
         if (target.getRole() == Role.SUPER_ADMIN) {
             throw new BadRequestException("Cannot deactivate a platform super administrator");
         }
+        if (target.getStatus() != UserStatus.ACTIVE) {
+            throw new BadRequestException("Only active users can be deactivated");
+        }
 
         target.setStatus(UserStatus.DEACTIVATED);
         userRepository.save(target);
@@ -145,7 +154,7 @@ public class AdminService {
     }
 
     /**
-     * Reactivates a deactivated or pending user in the caller's institution.
+     * Reactivates a deactivated user in the caller's institution (refuses PENDING, REJECTED, or SUPER_ADMIN).
      */
     @Transactional
     public MessageResponse reactivateUser(Long targetUserId, String adminEmail) {
@@ -154,6 +163,13 @@ public class AdminService {
                 .orElseThrow(() -> new ResourceNotFoundException("User not found: " + targetUserId));
 
         tenantAccess.requireSameInstitution(admin, target);
+
+        if (target.getRole() == Role.SUPER_ADMIN) {
+            throw new BadRequestException("Cannot modify a platform super administrator");
+        }
+        if (target.getStatus() != UserStatus.DEACTIVATED) {
+            throw new BadRequestException("Only deactivated users can be reactivated");
+        }
 
         target.setStatus(UserStatus.ACTIVE);
         userRepository.save(target);

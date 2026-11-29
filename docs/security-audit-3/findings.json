@@ -1,0 +1,1398 @@
+[
+  {
+    "verdict": "needs_validation",
+    "fingerprint": "LEAD-NV-001",
+    "title": "Document extraction thread pool and heap contention under concurrent large PDF/DOCX uploads",
+    "description": "TeacherFileService uploads execute synchronous extraction inside a shared 2-thread executor (DocumentExtractionService.extractionExecutor) with a 10-second Future.get timeout, while Apache PDFBox and POI load documents into JVM heap.",
+    "claimed_root_cause": "Concurrent large PDF or DOCX uploads can saturate the 2-thread extraction pool or retain heap buffers if Future.cancel(true) does not immediately abort native or tight parsing loops.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "backend/src/main/java/com/learningpal/service/TeacherFileService.java",
+        "line": 224,
+        "scope": "TeacherFileService.uploadFile",
+        "description": "HTTP upload thread blocks waiting on extractionService.extractTextSafely."
+      },
+      {
+        "kind": "sink",
+        "file": "backend/src/main/java/com/learningpal/service/DocumentExtractionService.java",
+        "line": 231,
+        "scope": "DocumentExtractionService.extractTextSafely",
+        "description": "Submits PDFBox/POI parse task to Executors.newFixedThreadPool(2) defined at line 46."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "backend/src/main/java/com/learningpal/service/DocumentExtractionService.java",
+        "line": 46,
+        "description": "Shared fixed thread pool of size 2 (doc-extractor-pool) for all concurrent uploads."
+      },
+      {
+        "file": "backend/src/main/java/com/learningpal/service/DocumentExtractionService.java",
+        "line": 247,
+        "description": "10-second timeout cancels the Future via cancel(true) without process isolation."
+      }
+    ],
+    "blockers": [
+      "Deterministic reproduction of heap retention and parser interrupt latency requires multi-megabyte malformed PDF/DOCX load testing outside fast unit test execution."
+    ],
+    "validation_plan": {
+      "local": "Run parallel upload stress test with valid multi-hundred-page PDFs and large nested DOCX XML fixtures while profiling heap usage and pool wait time under the test profile."
+    }
+  },
+  {
+    "verdict": "needs_validation",
+    "fingerprint": "LEAD-NV-002",
+    "title": "Shared single-permit LLM semaphore contention when local LM Studio HTTP sockets stall",
+    "description": "AiGenerationWorkerService uses a single global ExecutorService and Semaphore(1) shared across both background question drafting jobs and synchronous essay grading suggestions.",
+    "claimed_root_cause": "If a local LM Studio inference socket hangs mid-body-read, Future.cancel(true) interrupts the waiting thread but semaphore contention blocks both essay grading suggestions and question generation until socket timeout elapses.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "backend/src/main/java/com/learningpal/service/ai/AiGradeSuggestionService.java",
+        "line": 240,
+        "scope": "AiGradeSuggestionService.invokeLlmWithSingleRepair",
+        "description": "Acquires shared single-permit semaphore synchronously for essay suggestions."
+      },
+      {
+        "kind": "propagation",
+        "file": "backend/src/main/java/com/learningpal/service/ai/AiGenerationWorkerService.java",
+        "line": 126,
+        "scope": "AiGenerationWorkerService.executeExclusiveSynchronous",
+        "description": "Blocks on singleThreadExecutor Future with cancel(true) and shared llmSemaphore at line 38."
+      },
+      {
+        "kind": "sink",
+        "file": "backend/src/main/java/com/learningpal/service/ai/LmStudioClient.java",
+        "line": 104,
+        "scope": "LmStudioClient.isAvailable",
+        "description": "Uses JDK HttpClient send calls bounded only by request timeout configuration."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "backend/src/main/java/com/learningpal/service/ai/AiGenerationWorkerService.java",
+        "line": 38,
+        "description": "Single global Semaphore(1) shared between async job generation and synchronous essay suggestions."
+      },
+      {
+        "file": "backend/src/main/java/com/learningpal/service/ai/AiGenerationWorkerService.java",
+        "line": 147,
+        "description": "Calls future.cancel(true) inside finally before releasing semaphore."
+      }
+    ],
+    "blockers": [
+      "Deterministic verification of stalled local HTTP response streams and socket teardown behavior requires an intentionally hung mock HTTP server socket test."
+    ],
+    "validation_plan": {
+      "local": "Configure a local mock ServerSocket that holds open connections mid-chunk and verify semaphore release timing and HttpClient cancellation under concurrent teacher requests."
+    }
+  },
+  {
+    "verdict": "rejected",
+    "fingerprint": "REJECTED-001",
+    "title": "Alleged live Google Gemini API key committed to git history",
+    "description": "Prior Audit 2 flagged potential secret exposure in git history matching AIzaSy patterns.",
+    "claimed_root_cause": "A real Google Gemini API key starting with AIzaSy was allegedly committed to the repository.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "backend/src/test/java/com/learningpal/CloudLlmProviderTests.java",
+        "line": 379,
+        "scope": "CloudLlmProviderTests",
+        "description": "Test fixture string \"AIzaSySECRET_SUPER_SECRET_TOKEN_DO_NOT_LEAK_998877\" introduced in commit 7a8ae13."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "backend/src/test/java/com/learningpal/CloudLlmProviderTests.java",
+        "line": 379,
+        "description": "Exhaustive git rev-list --all regex search confirmed no real 39-character AIzaSy Google API key exists in any commit; only the synthetic test fixture and documentation prefix appear."
+      }
+    ],
+    "reason": "Exhaustive git history inspection established that only the dummy redaction test literal in CloudLlmProviderTests.java and the literal placeholder prefix AIzaSy... in docs/AI_SETUP.md exist in git history; local application.properties uses ${GEMINI_API_KEY:}."
+  },
+  {
+    "verdict": "rejected",
+    "fingerprint": "REJECTED-002",
+    "title": "Alleged JPQL or SQL injection via custom repository queries",
+    "description": "Reviewed all JPA repositories added or updated across Audit 2 and Audit 3 scopes for string concatenation in @Query or EntityManager queries.",
+    "claimed_root_cause": "Dynamic user parameters might be concatenated into JPQL or native SQL queries.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "backend/src/main/java/com/learningpal/repository/AnswerRepository.java",
+        "line": 28,
+        "scope": "AnswerRepository.findStudentClassTopicAnswers",
+        "description": "All repository queries bind named parameters via @Param rather than string concatenation."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "backend/src/main/java/com/learningpal/repository/AnswerRepository.java",
+        "line": 29,
+        "description": "Representative @Query binding :student, :classId, :topic, and :status via JPA parameters."
+      }
+    ],
+    "reason": "Source audit of all Spring Data JPA repositories confirmed 100% bound parameter queries (:param) and zero native or EntityManager string-concatenated queries."
+  },
+  {
+    "verdict": "rejected",
+    "fingerprint": "REJECTED-003",
+    "title": "Path traversal via uploaded teacher filenames in local file storage",
+    "description": "Reviewed TeacherFileService upload, storage path generation, preview, and download paths.",
+    "claimed_root_cause": "Malicious original filenames containing ../ sequences could overwrite or read arbitrary server files.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "backend/src/main/java/com/learningpal/service/TeacherFileService.java",
+        "line": 232,
+        "scope": "TeacherFileService.uploadFile",
+        "description": "Generates server-controlled UUID storage key instead of trusting originalFilename for disk path."
+      },
+      {
+        "kind": "sink",
+        "file": "backend/src/main/java/com/learningpal/service/TeacherFileService.java",
+        "line": 475,
+        "scope": "TeacherFileService.verifyStorageContainment",
+        "description": "Enforces targetPath.startsWith(storageDirectory) containment invariant."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "backend/src/main/java/com/learningpal/service/TeacherFileService.java",
+        "line": 232,
+        "description": "Physical storage path uses UUID.randomUUID() plus magic-byte verified .pdf/.docx extension."
+      },
+      {
+        "file": "backend/src/main/java/com/learningpal/service/TeacherFileService.java",
+        "line": 476,
+        "description": "Path containment verified via normalize() and startsWith(storageDirectory)."
+      }
+    ],
+    "reason": "Disk storage keys are server-generated UUIDs constrained by magic-byte extension detection and normalized storage-root containment checks."
+  },
+  {
+    "verdict": "rejected",
+    "fingerprint": "REJECTED-004",
+    "title": "Alleged AI auto-grading mutating student scores or mastery without teacher confirmation",
+    "description": "Audited AiGradeSuggestionService, GradingService, and StudentAssessmentService against the rule-based mastery invariant.",
+    "claimed_root_cause": "AI essay suggestions might directly update Answer.finalScore or StudentTopicMastery, or leak to students.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "backend/src/main/java/com/learningpal/service/ai/AiGradeSuggestionService.java",
+        "line": 148,
+        "scope": "AiGradeSuggestionService.suggestEssayGrade",
+        "description": "Persists only AiGradeSuggestion entity with status SUGGESTED; never updates Answer or StudentTopicMastery."
+      },
+      {
+        "kind": "sink",
+        "file": "backend/src/main/java/com/learningpal/service/StudentAssessmentService.java",
+        "line": 432,
+        "scope": "StudentAssessmentService.getAttemptResult",
+        "description": "AttemptResultDto omits AiGradeSuggestion data and hides essay explanation until teacher grading completes."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "backend/src/main/java/com/learningpal/service/ai/AiGradeSuggestionService.java",
+        "line": 148,
+        "description": "Writes strictly to AiGradeSuggestion; teacher rubric confirmation path controls finalScore and recalculates mastery."
+      }
+    ],
+    "reason": "Source inspection verified that AI suggestions are isolated to AiGradeSuggestion records accessible only to owning teachers and never alter finalScore or mastery."
+  },
+  {
+    "verdict": "confirmed",
+    "fingerprint": "SEC3-001",
+    "title": "Cross-tenant topic, study note, and link leakage via unscoped GapAnalysisService queries",
+    "description": "GET /api/student/classes/{classId}/progress/topics/{topicId} never checks whether the requested topic belongs to the classroom subject, returning HTTP 200 with private cross-tenant topic names, descriptions, and resources. In addition, GET /api/student/progress queries every topic across all institutions via findAllByOrderByDisplayOrderAsc().",
+    "root_cause": "GapAnalysisService.getTopicProgressDetailForClass omits topic-subject membership verification against classroom.getSubject(), while GapAnalysisService.getStudentProgress calls topicRepository.findAllByOrderByDisplayOrderAsc() globally.",
+    "intended_behavior": "Class-scoped topic detail must verify topic.getSubject() matches classroom.getSubject() (404 otherwise), and overall student progress must restrict topics to subjects where the student is enrolled within their own institution (empty list if unenrolled).",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "backend/src/main/java/com/learningpal/service/GapAnalysisService.java",
+        "line": 332,
+        "scope": "GapAnalysisService.getTopicProgressDetailForClass",
+        "description": "Accepts arbitrary topicId after validating only student enrollment in classId."
+      },
+      {
+        "kind": "propagation",
+        "file": "backend/src/main/java/com/learningpal/service/GapAnalysisService.java",
+        "line": 343,
+        "scope": "GapAnalysisService.getTopicProgressDetailForClass",
+        "description": "Fetches Topic by topicId without comparing topic.getSubject() to classroom.getSubject()."
+      },
+      {
+        "kind": "sink",
+        "file": "backend/src/main/java/com/learningpal/service/GapAnalysisService.java",
+        "line": 440,
+        "scope": "GapAnalysisService.getTopicProgressDetailForClass",
+        "description": "Returns foreign tenant TopicProgressDetailDto (study notes, name, recommended links/files) with HTTP 200."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "backend/src/main/java/com/learningpal/service/GapAnalysisService.java",
+        "line": 343,
+        "description": "No check that topic.getSubject() equals classroom.getSubject(), leaking foreign topics with 200 instead of 404."
+      },
+      {
+        "file": "backend/src/main/java/com/learningpal/service/GapAnalysisService.java",
+        "line": 215,
+        "description": "getStudentProgress loads topicRepository.findAllByOrderByDisplayOrderAsc() across every tenant; line 201 repeats this fallback."
+      }
+    ],
+    "conditions": [
+      {
+        "kind": "authentication_level",
+        "description": "Authenticated user with ROLE_STUDENT."
+      },
+      {
+        "kind": "data_state",
+        "description": "Enrolled in at least one class in their own institution; guesses or enumerates a foreign topicId."
+      }
+    ],
+    "execution": {
+      "attacker_perspective": "Any enrolled student in Institution A enumerating topic IDs belonging to Institution B teachers.",
+      "payloads": [
+        "GET /api/student/classes/{ownClassId}/progress/topics/{foreignTopicId}",
+        "GET /api/student/progress"
+      ],
+      "instructions": [
+        "Authenticate as a student enrolled in a class in Institution A.",
+        "Request /api/student/classes/{ownClassId}/progress/topics/{foreignTopicId} or call /api/student/progress (triggered automatically from Settings)."
+      ],
+      "observed_result": "HTTP 200 response containing private foreign-institution topic titles, study note descriptions, and associated resources."
+    },
+    "remediation": {
+      "strategy": "Verify topic.getSubject() equals classroom.getSubject() in getTopicProgressDetailForClass (404 otherwise), and scope getStudentProgress / fallback topics exclusively to the student's enrolled subjects within their institution.",
+      "code_changes": [
+        {
+          "file_name": "backend/src/main/java/com/learningpal/service/GapAnalysisService.java",
+          "fixed_code": "Enforce subject match in getTopicProgressDetailForClass and institution-scoped enrolled topics in getStudentProgress."
+        }
+      ]
+    },
+    "severity": {
+      "likelihood": {
+        "score": "high",
+        "reason": "Sequential numeric topic IDs make cross-tenant enumeration trivial, and GET /api/student/progress executes automatically for every logged-in user."
+      },
+      "impact": {
+        "score": "high",
+        "reason": "Confidential cross-institution curriculum topics, study notes, and resource metadata are exposed to unauthorized students."
+      },
+      "overall_severity": "high"
+    },
+    "confidence": {
+      "score": "high",
+      "reason": "Directly verified in GapAnalysisService.java lines 201, 215, and 332-456."
+    }
+  },
+  {
+    "verdict": "confirmed",
+    "fingerprint": "SEC3-002",
+    "title": "Cross-subject and untagged resource progress IDOR in StudentResourceService",
+    "description": "StudentResourceService.markCompleteInClass and markIncompleteInClass never check that the resource belongs to the classroom's subject, and the legacy /api/student/resources/{id}/complete endpoints resolve subject only via resource.getTopic(), leaving untagged files and links with null subject checks and writable even when unenrolled.",
+    "root_cause": "Missing subject-equality validation in class-scoped completion methods, incomplete fallback subject resolution omitting resource.getSubject(), and missing enrollment verification on legacy completion endpoints.",
+    "intended_behavior": "All resource completion endpoints must verify the caller belongs to the resource's institution, has active/enrolled class membership in the resource's resolved subject (resource.getSubject() or topic.getSubject()), and matches classroom.getSubject(), returning HTTP 404 otherwise.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "backend/src/main/java/com/learningpal/service/StudentResourceService.java",
+        "line": 58,
+        "scope": "StudentResourceService.markCompleteInClass",
+        "description": "Receives classId and resourceId for an enrolled student."
+      },
+      {
+        "kind": "propagation",
+        "file": "backend/src/main/java/com/learningpal/service/StudentResourceService.java",
+        "line": 93,
+        "scope": "StudentResourceService.markComplete",
+        "description": "Legacy overload resolves subject via resource.getTopic() only, yielding null for untagged resources and skipping institution/enrollment checks."
+      },
+      {
+        "kind": "sink",
+        "file": "backend/src/main/java/com/learningpal/service/StudentResourceService.java",
+        "line": 77,
+        "scope": "StudentResourceService.markCompleteInClass",
+        "description": "Persists ResourceProgress for foreign-institution or foreign-subject resources without 404 rejection."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "backend/src/main/java/com/learningpal/service/StudentResourceService.java",
+        "line": 69,
+        "description": "markCompleteInClass loads resource by ID without checking its subject matches classroom.getSubject()."
+      },
+      {
+        "file": "backend/src/main/java/com/learningpal/service/StudentResourceService.java",
+        "line": 106,
+        "description": "When topic is null, subject is null and activeClass is null, allowing any student to mutate ResourceProgress on foreign untagged files/links."
+      }
+    ],
+    "conditions": [
+      {
+        "kind": "authentication_level",
+        "description": "Authenticated user with ROLE_STUDENT."
+      },
+      {
+        "kind": "data_state",
+        "description": "Target resource belongs to another subject or institution, or lacks a topic tag."
+      }
+    ],
+    "execution": {
+      "attacker_perspective": "Any student sending POST or DELETE to resource completion endpoints with foreign or untagged resource IDs.",
+      "payloads": [
+        "POST /api/student/classes/{ownClassId}/resources/{foreignResourceId}/complete",
+        "POST /api/student/resources/{foreignUntaggedResourceId}/complete"
+      ],
+      "instructions": [
+        "Authenticate as a student in Institution A.",
+        "POST to /api/student/resources/{foreignUntaggedResourceId}/complete or /api/student/classes/{ownClassId}/resources/{foreignResourceId}/complete."
+      ],
+      "observed_result": "HTTP 200 OK and persistent ResourceProgress row created against another institution's resource."
+    },
+    "remediation": {
+      "strategy": "Add resolveSubject(resource) falling back from resource.getSubject() to resource.getTopic().getSubject(), require classroom.getSubject() match and ACTIVE class on complete in class-scoped methods, and enforce institution plus enrollment checks in legacy overloads.",
+      "code_changes": [
+        {
+          "file_name": "backend/src/main/java/com/learningpal/service/StudentResourceService.java",
+          "fixed_code": "Enforce resolveSubject, institution isolation, classroom subject matching, and ACTIVE enrollment checks."
+        }
+      ]
+    },
+    "severity": {
+      "likelihood": {
+        "score": "high",
+        "reason": "Direct sequential resourceId manipulation succeeds with HTTP 200 for any student."
+      },
+      "impact": {
+        "score": "high",
+        "reason": "Enables cross-tenant resource existence oracle and unauthorized write integrity corruption of progress telemetry."
+      },
+      "overall_severity": "high"
+    },
+    "confidence": {
+      "score": "high",
+      "reason": "Directly verified across StudentResourceService.java lines 58-168."
+    }
+  },
+  {
+    "verdict": "confirmed",
+    "fingerprint": "SEC3-003",
+    "title": "User lifecycle state-machine bypass lets Admin/SuperAdmin activate unapproved or rejected teachers",
+    "description": "SuperAdminService.reactivateUser and AdminService.reactivateUser unconditionally set target.status = ACTIVE regardless of prior status, allowing unapproved PENDING or previously REJECTED teachers to be activated directly (or via deactivate -> reactivate), and SuperAdminService.reactivateUser omits the SUPER_ADMIN guard.",
+    "root_cause": "AdminService and SuperAdminService status endpoints omit preconditions requiring PENDING status for approveTeacher/rejectTeacher, ACTIVE status for deactivateUser, and DEACTIVATED status (plus non-SUPER_ADMIN check) for reactivateUser, while the Admin/SuperAdmin React tables render Deactivate/Reactivate buttons for PENDING/REJECTED rows.",
+    "intended_behavior": "approveTeacher and rejectTeacher must accept only PENDING teachers; deactivateUser must accept only ACTIVE non-SUPER_ADMIN non-self users; reactivateUser must accept only DEACTIVATED non-SUPER_ADMIN users; UI buttons must appear only for valid states.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "backend/src/main/java/com/learningpal/service/SuperAdminService.java",
+        "line": 149,
+        "scope": "SuperAdminService.reactivateUser",
+        "description": "Accepts any targetUserId regardless of PENDING, REJECTED, or SUPER_ADMIN role/status."
+      },
+      {
+        "kind": "propagation",
+        "file": "backend/src/main/java/com/learningpal/service/AdminService.java",
+        "line": 151,
+        "scope": "AdminService.reactivateUser",
+        "description": "Applies tenant boundary but does not verify target.getStatus() == DEACTIVATED or role != SUPER_ADMIN."
+      },
+      {
+        "kind": "sink",
+        "file": "backend/src/main/java/com/learningpal/service/SuperAdminService.java",
+        "line": 152,
+        "scope": "SuperAdminService.reactivateUser",
+        "description": "Transitions PENDING or REJECTED teacher accounts directly to ACTIVE."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "backend/src/main/java/com/learningpal/service/AdminService.java",
+        "line": 71,
+        "description": "approveTeacher and rejectTeacher (line 93) transition ACTIVE or DEACTIVATED teachers without verifying PENDING status."
+      },
+      {
+        "file": "frontend/src/pages/SuperAdminDashboard.jsx",
+        "line": 811,
+        "description": "Renders Deactivate button for PENDING/REJECTED users alongside AdminHome.jsx line 764, enabling UI-driven state bypass."
+      }
+    ],
+    "conditions": [
+      {
+        "kind": "authorization_role",
+        "description": "Authenticated ADMIN (within institution) or SUPER_ADMIN (platform-wide)."
+      },
+      {
+        "kind": "data_state",
+        "description": "Target account is PENDING, REJECTED, or ACTIVE/DEACTIVATED in an incompatible transition."
+      }
+    ],
+    "execution": {
+      "attacker_perspective": "Operator or compromised UI flow activating a rejected/pending teacher via reactivateUser instead of formal teacher approval.",
+      "payloads": [
+        "POST /api/admin/users/{pendingOrRejectedTeacherId}/reactivate",
+        "POST /api/super/users/{pendingOrRejectedTeacherId}/reactivate"
+      ],
+      "instructions": [
+        "Register a PENDING teacher or reject a teacher so status becomes REJECTED.",
+        "Invoke POST /api/admin/users/{id}/reactivate or POST /api/super/users/{id}/reactivate."
+      ],
+      "observed_result": "The rejected or unapproved teacher becomes UserStatus.ACTIVE and can log in with full TEACHER privileges."
+    },
+    "remediation": {
+      "strategy": "Enforce strict status state-machine guards across AdminService and SuperAdminService (keeping requireSameInstitution before role/status checks in AdminService for 404 isolation) and restrict action buttons in AdminHome.jsx and SuperAdminDashboard.jsx by status.",
+      "code_changes": [
+        {
+          "file_name": "backend/src/main/java/com/learningpal/service/AdminService.java",
+          "fixed_code": "Enforce PENDING on approve/reject, ACTIVE on deactivate, and DEACTIVATED + non-SUPER_ADMIN on reactivate."
+        },
+        {
+          "file_name": "backend/src/main/java/com/learningpal/service/SuperAdminService.java",
+          "fixed_code": "Enforce ACTIVE on deactivate and DEACTIVATED + non-SUPER_ADMIN on reactivate."
+        }
+      ]
+    },
+    "severity": {
+      "likelihood": {
+        "score": "high",
+        "reason": "The frontend UI directly exposes Deactivate on PENDING/REJECTED users in both admin portals."
+      },
+      "impact": {
+        "score": "high",
+        "reason": "Previously rejected or unvetted teacher accounts gain active access to student data and grading workflows without approval."
+      },
+      "overall_severity": "high"
+    },
+    "confidence": {
+      "score": "high",
+      "reason": "Directly verified in AdminService.java, SuperAdminService.java, AdminHome.jsx, and SuperAdminDashboard.jsx."
+    }
+  },
+  {
+    "verdict": "confirmed",
+    "fingerprint": "SEC3-004",
+    "title": "Config template placeholders bypass startup secret guards and disable .env variable binding",
+    "description": ".env.example defines 46-byte CHANGE_ME_* values that satisfy >=32 byte and >=8 character checks in JwtService, AdminUserSeeder, SuperAdminSeeder, and DemoDataPopulator, while setting APP_SEED_DEMO_ENABLED=true. Meanwhile application.properties.example comments out spring.config.import and omits ${...} bindings for DB, JWT, and LLM variables.",
+    "root_cause": "Startup validators only check length and one fixed string (REPLACE_WITH_STRONG_PASSWORD), and the example templates leave spring.config.import commented out alongside unsafe default placeholders.",
+    "intended_behavior": "Startup secret/password guards must reject common placeholder prefixes (CHANGE_ME, REPLACE_WITH, YOUR_), .env.example must keep APP_SEED_DEMO_ENABLED=false with empty secret placeholders, and application.properties.example must enable optional .env import with ${...} env bindings.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": ".env.example",
+        "line": 19,
+        "scope": ".env.example",
+        "description": "Supplies 46-byte CHANGE_ME_GENERATE_WITH_OPENSSL_RAND_BASE64_32 and APP_SEED_DEMO_ENABLED=true (line 34)."
+      },
+      {
+        "kind": "propagation",
+        "file": "backend/src/main/resources/application.properties.example",
+        "line": 8,
+        "scope": "application.properties.example",
+        "description": "Comments out spring.config.import and hardcodes literal placeholder values without ${...} resolution."
+      },
+      {
+        "kind": "sink",
+        "file": "backend/src/main/java/com/learningpal/config/JwtService.java",
+        "line": 29,
+        "scope": "JwtService.JwtService",
+        "description": "Accepts CHANGE_ME_GENERATE_WITH_OPENSSL_RAND_BASE64_32 as a valid HS256 signing key because UTF-8 byte length exceeds 32."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "backend/src/main/java/com/learningpal/config/AdminUserSeeder.java",
+        "line": 55,
+        "description": "Only checks REPLACE_WITH_STRONG_PASSWORD, allowing CHANGE_ME_MIN_8_CHARS to seed an active admin."
+      },
+      {
+        "file": "backend/src/main/java/com/learningpal/config/DemoDataPopulator.java",
+        "line": 208,
+        "description": "isValidPassword allows CHANGE_ME_MIN_8_CHARS because length >= 8 with letters and the digit '8'."
+      }
+    ],
+    "conditions": [
+      {
+        "kind": "system_configuration",
+        "description": "Operator copies .env.example and application.properties.example without replacing all template values."
+      }
+    ],
+    "execution": {
+      "attacker_perspective": "Forging HS256 JWTs or logging into seeded admin/demo accounts against an instance booted from unmodified template copies.",
+      "payloads": [
+        "JWT signed with UTF-8 string CHANGE_ME_GENERATE_WITH_OPENSSL_RAND_BASE64_32",
+        "Login with CHANGE_ME_MIN_8_CHARS"
+      ],
+      "instructions": [
+        "Copy .env.example to .env and application.properties.example to application.properties without editing secrets.",
+        "Start backend; observe JwtService signs tokens with the template string and seeders create accounts with CHANGE_ME_MIN_8_CHARS."
+      ],
+      "observed_result": "Application boots cleanly with predictable signing keys and default credentials."
+    },
+    "remediation": {
+      "strategy": "Reject CHANGE_ME, REPLACE_WITH, and YOUR_ placeholder prefixes in JwtService and all seeders; uncomment spring.config.import and add ${...} env bindings in application.properties.example; clear template secret defaults and set APP_SEED_DEMO_ENABLED=false in .env.example.",
+      "code_changes": [
+        {
+          "file_name": "backend/src/main/java/com/learningpal/config/JwtService.java",
+          "fixed_code": "Reject placeholder secrets starting with CHANGE_ME, REPLACE_WITH, or YOUR_."
+        },
+        {
+          "file_name": ".env.example",
+          "fixed_code": "Clear secret defaults and set APP_SEED_DEMO_ENABLED=false."
+        }
+      ]
+    },
+    "severity": {
+      "likelihood": {
+        "score": "low",
+        "reason": "Requires copying template files directly without replacing placeholders; live untracked configs do not use these placeholders."
+      },
+      "impact": {
+        "score": "high",
+        "reason": "Predictable HS256 JWT keys enable complete authentication bypass for any role."
+      },
+      "overall_severity": "medium"
+    },
+    "confidence": {
+      "score": "high",
+      "reason": "Directly verified across .env.example, application.properties.example, JwtService.java, and all three seeders."
+    }
+  },
+  {
+    "verdict": "confirmed",
+    "fingerprint": "SEC3-005",
+    "title": "Server-side quiz time limit never rejects late submissions and strict-mode proctoring UI can spoof fullscreen",
+    "description": "StudentAssessmentService.submitAttempt sets timedOut=true on any submission at or past startedAt + timeLimitMinutes (falsely flagging normal 00:00 client auto-submits due to 0s grace) while never rejecting hours-late submissions, archived/locked quizzes, or expired class windows. Additionally, recordViolation allows non-strict flagging, timeLimitMinutes lacks @Min(1)/@Max(1440), and TakeAssessment.jsx sets isFullscreen=true on catch and lacks onDrop handlers.",
+    "root_cause": "submitAttempt performs informational flagging instead of hard deadline cutoff enforcement, omits re-validation of assessment/class/window state, recordViolation omits isStrictMode() checks, and TakeAssessment.jsx swallows fullscreen rejection unconditionally.",
+    "intended_behavior": "Apply a 30-second network grace past startedAt + timeLimitMinutes: accept submissions within grace with timedOut=false and reject submissions beyond 30s with HTTP 400; re-verify PUBLISHED status, ACTIVE enrollment/class, lock/extension/window at submit time; restrict violation tracking to strictMode; enforce @Min(1)/@Max(1440); keep isFullscreen=false if fullscreen is supported but declined and block drag-and-drop.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "backend/src/main/java/com/learningpal/service/StudentAssessmentService.java",
+        "line": 392,
+        "scope": "StudentAssessmentService.submitAttempt",
+        "description": "Accepts student submission payload for any IN_PROGRESS attempt."
+      },
+      {
+        "kind": "propagation",
+        "file": "backend/src/main/java/com/learningpal/service/StudentAssessmentService.java",
+        "line": 408,
+        "scope": "StudentAssessmentService.submitAttempt",
+        "description": "Only sets attempt.setTimedOut(true) when past deadline without rejecting expired submissions or checking class lock/window/status."
+      },
+      {
+        "kind": "sink",
+        "file": "backend/src/main/java/com/learningpal/service/StudentAssessmentService.java",
+        "line": 416,
+        "scope": "StudentAssessmentService.submitAttempt",
+        "description": "Grades full-credit responses hours after timeLimitMinutes expired and updates StudentTopicMastery."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "backend/src/main/java/com/learningpal/service/StudentAssessmentService.java",
+        "line": 411,
+        "description": "Zero-second grace falsely marks normal 00:00 auto-submits as timedOut=true while accepting hours-late submissions."
+      },
+      {
+        "file": "frontend/src/pages/TakeAssessment.jsx",
+        "line": 299,
+        "description": "Sets setIsFullscreen(true) inside catch even when document.fullscreenEnabled is true; lines 743/765 lack onDrop."
+      }
+    ],
+    "conditions": [
+      {
+        "kind": "authentication_level",
+        "description": "Authenticated student with an IN_PROGRESS attempt."
+      }
+    ],
+    "execution": {
+      "attacker_perspective": "Student pausing or ignoring the client countdown timer and submitting hours later via API, or dragging text into strict-mode answer boxes.",
+      "payloads": [
+        "POST /api/student/attempts/{attemptId}/submit (sent 10 minutes past startedAt + timeLimitMinutes)"
+      ],
+      "instructions": [
+        "Start a timed assessment attempt via POST /api/student/assessments/{id}/attempts.",
+        "Wait past timeLimitMinutes + 5 minutes and POST answers to /api/student/attempts/{attemptId}/submit."
+      ],
+      "observed_result": "HTTP 200 OK; attempt graded for full points despite severe timer overrun."
+    },
+    "remediation": {
+      "strategy": "Enforce startedAt + timeLimitMinutes + 30s hard cutoff plus PUBLISHED/ACTIVE/lock/window checks in submitAttempt, restrict recordViolation to strictMode within cutoff, bound timeLimitMinutes (@Min(1) @Max(1440)), and harden TakeAssessment.jsx fullscreen/onDrop handling.",
+      "code_changes": [
+        {
+          "file_name": "backend/src/main/java/com/learningpal/service/StudentAssessmentService.java",
+          "fixed_code": "Enforce 30-second grace deadline cutoff and submit-time lock/window/status validation."
+        },
+        {
+          "file_name": "frontend/src/pages/TakeAssessment.jsx",
+          "fixed_code": "Only fallback setIsFullscreen(true) when !document.fullscreenEnabled and add onDrop handlers."
+        }
+      ]
+    },
+    "severity": {
+      "likelihood": {
+        "score": "high",
+        "reason": "Trivial to reproduce by delaying the submit request beyond the quiz timer."
+      },
+      "impact": {
+        "score": "medium",
+        "reason": "Subverts timed assessment fairness and strict-mode proctoring controls while falsely flagging punctual auto-submits."
+      },
+      "overall_severity": "medium"
+    },
+    "confidence": {
+      "score": "high",
+      "reason": "Directly verified in StudentAssessmentService.java lines 347-426, CreateQuizRequest.java line 20, and TakeAssessment.jsx lines 291-301, 743, 765."
+    }
+  },
+  {
+    "verdict": "confirmed",
+    "fingerprint": "SEC3-006",
+    "title": "New teacher classes leave published assessments unlocked and attempts/unlocks bleed across sections",
+    "description": "TeacherClassService.createClass omits creating ClassAssessmentSetting(locked=true) rows for already-published teacher-owned quizzes, leaving proctored exams immediately unlocked in new class sections. publishQuiz sets allowRetakes=true even for strictMode quizzes. Meanwhile StudentAssessmentService queries attempts and AssessmentAccess only by (student, assessment) rather than class/teacher, and EnrollmentRepository.findActiveClassByStudentAndSubject uses an unserialized single-result query susceptible to 500 errors on concurrent joins.",
+    "root_cause": "Missing ClassAssessmentSetting initialization in createClass, hardcoded allowRetakes=true in publishQuiz, class-agnostic Attempt/AssessmentAccess lookups in StudentAssessmentService, and unlocked concurrent join checks.",
+    "intended_behavior": "Teacher classes created under teacher-owned subjects (owner != null) must initialize published quizzes as locked=true with allowRetakes=!strictMode; publishQuiz must set allowRetakes=!strictMode; attempts and unlocks must scope to active class/teacher; StudentClassService.joinClass must lock the student row and use a safe ordered list query.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "backend/src/main/java/com/learningpal/service/TeacherClassService.java",
+        "line": 166,
+        "scope": "TeacherClassService.createClass",
+        "description": "Saves new ClassEntity without initializing ClassAssessmentSetting rows for already-published assessments."
+      },
+      {
+        "kind": "propagation",
+        "file": "backend/src/main/java/com/learningpal/service/StudentAssessmentService.java",
+        "line": 141,
+        "scope": "StudentAssessmentService.mapToAssessmentDtos",
+        "description": "Queries attempts and AssessmentAccess without scoping to activeClass or class teacher (lines 147, 248, 269)."
+      },
+      {
+        "kind": "sink",
+        "file": "backend/src/main/java/com/learningpal/repository/EnrollmentRepository.java",
+        "line": 48,
+        "scope": "EnrollmentRepository.findActiveClassByStudentAndSubject",
+        "description": "Single Optional<ClassEntity> query risks NonUniqueResultException if concurrent join creates duplicate active enrollment."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "backend/src/main/java/com/learningpal/service/TeacherClassService.java",
+        "line": 168,
+        "description": "New sections on published teacher subjects inherit null ClassAssessmentSetting -> canStart=true instead of locked=true."
+      },
+      {
+        "file": "backend/src/main/java/com/learningpal/service/TeacherContentService.java",
+        "line": 957,
+        "description": "publishQuiz creates ClassAssessmentSetting(..., locked=true, allowRetakes=true) regardless of assessment.isStrictMode()."
+      }
+    ],
+    "conditions": [
+      {
+        "kind": "data_state",
+        "description": "Teacher has already published quizzes before creating a new section, or a student moves/enrolls across sections for the same subject."
+      }
+    ],
+    "execution": {
+      "attacker_perspective": "Enrolled student immediately starting an unreleased exam on a newly created class section, or carrying an unlock/attempt status across teachers.",
+      "payloads": [
+        "POST /api/student/assessments/{publishedAssessmentId}/attempts"
+      ],
+      "instructions": [
+        "Teacher publishes a strictMode quiz under Subject S and later creates Class 2 under Subject S.",
+        "Student joins Class 2 and requests GET /api/student/assessments before Teacher opens Class 2."
+      ],
+      "observed_result": "Assessment appears OPEN (canStart=true) instead of LOCKED in the newly created class."
+    },
+    "remediation": {
+      "strategy": "Initialize ClassAssessmentSetting(locked=true, allowRetakes=!strictMode) in createClass when subject.getOwner()!=null, use !strictMode in publishQuiz, scope StudentAssessmentService attempts/access checks to active class/teacher, and lock User row in joinClass with list-safe active class lookup.",
+      "code_changes": [
+        {
+          "file_name": "backend/src/main/java/com/learningpal/service/TeacherClassService.java",
+          "fixed_code": "Auto-lock published teacher-owned quizzes when creating a new class section."
+        },
+        {
+          "file_name": "backend/src/main/java/com/learningpal/service/StudentAssessmentService.java",
+          "fixed_code": "Scope attempts and AssessmentAccess overrides per class/teacher."
+        }
+      ]
+    },
+    "severity": {
+      "likelihood": {
+        "score": "medium",
+        "reason": "Occurs naturally whenever teachers publish assessments before creating subsequent class sections."
+      },
+      "impact": {
+        "score": "medium",
+        "reason": "Exposes unreleased strict-mode exams early and bleeds retake locks/unlocks across class sections."
+      },
+      "overall_severity": "medium"
+    },
+    "confidence": {
+      "score": "high",
+      "reason": "Directly verified in TeacherClassService.java, TeacherContentService.java, StudentAssessmentService.java, and EnrollmentRepository.java."
+    }
+  },
+  {
+    "verdict": "confirmed",
+    "fingerprint": "SEC3-007",
+    "title": "Cross-class Validation Lab telemetry bleed via unscoped fallbacks and client-controlled surveyVersion ballot stuffing",
+    "description": "ValidationService falls back from class-scoped lookups to findByStudentIdAndTopicId / findByStudentIdAndTopicIdAndSource (without ClassroomIsNull), reading/overwriting another class's GapValidationLabel and StudentTopicMastery when a student re-enrolls. In MeasurementSurveyService, submitSurvey persists arbitrary client-supplied surveyVersion values and admin summaries aggregate across all versions, enabling single-user ballot stuffing.",
+    "root_cause": "ValidationService fallback repository queries omit ClassroomIsNull, and MeasurementSurveyService trusts request.surveyVersion() rather than enforcing CURRENT_SURVEY_VERSION.",
+    "intended_behavior": "ValidationService legacy fallbacks must query only records where classroom IS NULL, and MeasurementSurveyService must reject non-matching surveyVersion values and scope summary/CSV queries to CURRENT_SURVEY_VERSION.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "backend/src/main/java/com/learningpal/service/ValidationService.java",
+        "line": 449,
+        "scope": "ValidationService.saveTeacherLabel",
+        "description": "When class-scoped label is absent, falls back at line 451 to findByStudentIdAndTopicIdAndSource across all classes."
+      },
+      {
+        "kind": "propagation",
+        "file": "backend/src/main/java/com/learningpal/service/ValidationService.java",
+        "line": 461,
+        "scope": "ValidationService.saveTeacherLabel",
+        "description": "Reassigns the prior class's GapValidationLabel.classroom to the new class and overwrites its ground-truth label."
+      },
+      {
+        "kind": "sink",
+        "file": "backend/src/main/java/com/learningpal/service/MeasurementSurveyService.java",
+        "line": 91,
+        "scope": "MeasurementSurveyService.submitSurvey",
+        "description": "Accepts arbitrary client surveyVersion strings (v2..vN) to bypass one-response-per-user uniqueness and forge MET threshold."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "backend/src/main/java/com/learningpal/service/ValidationService.java",
+        "line": 144,
+        "description": "Also falls back across classes for StudentTopicMastery at lines 144, 438, 1135, and 1154."
+      },
+      {
+        "file": "backend/src/main/java/com/learningpal/service/MeasurementSurveyService.java",
+        "line": 131,
+        "description": "Aggregates all survey versions indiscriminately into targetCheckStatus (MET at >=5 responses per role)."
+      }
+    ],
+    "conditions": [
+      {
+        "kind": "authentication_level",
+        "description": "Authenticated teacher/student operating across re-enrolled classes or submitting repeated surveys."
+      }
+    ],
+    "execution": {
+      "attacker_perspective": "Single user stuffing usability metrics with distinct surveyVersion values, or Teacher B silently corrupting Teacher A's archived validation label.",
+      "payloads": [
+        "POST /api/survey {\"surveyVersion\":\"v99\",\"answers\":{...}}",
+        "PUT /api/teacher/classes/{classB}/validation/students/{studentId}/topics/{topicId}"
+      ],
+      "instructions": [
+        "Submit /api/survey multiple times incrementing surveyVersion from v1 through v6 as a single account.",
+        "Alternatively label a student in Class B after Class A already holds a teacher validation label."
+      ],
+      "observed_result": "Single user creates multiple counted survey responses toward institutional certification; Class B overwrites Class A's validation label."
+    },
+    "remediation": {
+      "strategy": "Add ClassroomIsNull repository methods in GapValidationLabelRepository and StudentTopicMasteryRepository for legacy fallbacks in ValidationService, and pin CURRENT_SURVEY_VERSION in MeasurementSurveyService.",
+      "code_changes": [
+        {
+          "file_name": "backend/src/main/java/com/learningpal/service/ValidationService.java",
+          "fixed_code": "Restrict fallback queries to ClassroomIsNull."
+        },
+        {
+          "file_name": "backend/src/main/java/com/learningpal/service/MeasurementSurveyService.java",
+          "fixed_code": "Enforce CURRENT_SURVEY_VERSION on submit, summary, and export."
+        }
+      ]
+    },
+    "severity": {
+      "likelihood": {
+        "score": "medium",
+        "reason": "Direct JSON body field modification in POST /api/survey and normal re-enrollment in Validation Lab."
+      },
+      "impact": {
+        "score": "medium",
+        "reason": "Compromises scientific validity and integrity of both Validation Lab agreement metrics and institutional usability certification."
+      },
+      "overall_severity": "medium"
+    },
+    "confidence": {
+      "score": "high",
+      "reason": "Directly verified in ValidationService.java and MeasurementSurveyService.java."
+    }
+  },
+  {
+    "verdict": "confirmed",
+    "fingerprint": "SEC3-008",
+    "title": "Attempted archived quiz questions can be replaced via ARCHIVE-UPDATE-PUBLISH and IN_PROGRESS choices deleted in place",
+    "description": "TeacherContentService.updateQuiz locks questions only when status == PUBLISHED && attemptCount > 0, permitting a teacher to archive an attempted quiz, swap its questions, and republish while retaining prior attempt counts. In updateQuestion, if a student has started an IN_PROGRESS attempt without submitting answers yet, Choice rows are deleted and recreated in place, invalidating choice IDs on active exams. setQuizQuestions also fails with 500 on null/duplicate IDs.",
+    "root_cause": "updateQuiz gates question immutability on PUBLISHED status rather than attemptCount > 0; updateQuestion checks answerRepository.existsByQuestion instead of quiz attempt linkage; setQuizQuestions omits null/duplicate checks.",
+    "intended_behavior": "Lock quiz question replacement whenever attemptCount > 0 (regardless of ARCHIVED/DRAFT/PUBLISHED state), version questions when referenced by any quiz with attempts, and validate non-null unique questionIds with HTTP 400.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "backend/src/main/java/com/learningpal/service/TeacherContentService.java",
+        "line": 899,
+        "scope": "TeacherContentService.updateQuiz",
+        "description": "Checks assessment.getStatus() == PUBLISHED && attemptCount > 0 at line 900 before replacing quiz questions."
+      },
+      {
+        "kind": "propagation",
+        "file": "backend/src/main/java/com/learningpal/service/TeacherContentService.java",
+        "line": 510,
+        "scope": "TeacherContentService.updateQuestion",
+        "description": "Uses only answerRepository.existsByQuestion(existing) to decide between deleting Choice rows in place (line 534) vs versioning."
+      },
+      {
+        "kind": "sink",
+        "file": "backend/src/main/java/com/learningpal/service/TeacherContentService.java",
+        "line": 1075,
+        "scope": "TeacherContentService.setQuizQuestions",
+        "description": "Iterates questionIds without checking for nulls or duplicates, causing 500 constraint failure on duplicates."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "backend/src/main/java/com/learningpal/service/TeacherContentService.java",
+        "line": 900,
+        "description": "Archived quiz with attemptCount > 0 bypasses questionsLocked check."
+      },
+      {
+        "file": "backend/src/main/java/com/learningpal/service/TeacherContentService.java",
+        "line": 534,
+        "description": "deleteTypeChildren deletes active MCQ Choice entities while students have IN_PROGRESS attempts."
+      }
+    ],
+    "conditions": [
+      {
+        "kind": "authorization_role",
+        "description": "Authenticated teacher owning the subject/quiz."
+      }
+    ],
+    "execution": {
+      "attacker_perspective": "Teacher archiving an attempted quiz, editing its question list, and republishing, or submitting duplicate questionIds to provoke a 500 error.",
+      "payloads": [
+        "PUT /api/teacher/subjects/{id}/quizzes/{quizId} (with modified questionIds after archiving)",
+        "PUT /api/teacher/subjects/{id}/quizzes/{quizId} (questionIds: [1, 1])"
+      ],
+      "instructions": [
+        "Ensure a quiz has at least 1 attempt, archive it, send PUT /api/teacher/subjects/{id}/quizzes/{quizId} with different questionIds, then republish.",
+        "Call updateQuiz with duplicate questionIds [1, 1]."
+      ],
+      "observed_result": "Attempted quiz questions are silently mutated across archive/republish, and duplicate questionIds raise HTTP 500."
+    },
+    "remediation": {
+      "strategy": "Lock question replacement in updateQuiz whenever attemptCount > 0; check attempt linkage (AttemptRepository query on AssessmentQuestion) in updateQuestion before editing in place; validate non-null unique questionIds in setQuizQuestions.",
+      "code_changes": [
+        {
+          "file_name": "backend/src/main/java/com/learningpal/service/TeacherContentService.java",
+          "fixed_code": "Enforce attemptCount > 0 lock, version questions on attempted assessments, and validate unique non-null questionIds."
+        }
+      ]
+    },
+    "severity": {
+      "likelihood": {
+        "score": "medium",
+        "reason": "Reproducible directly through normal teacher archive/edit or question-update workflows."
+      },
+      "impact": {
+        "score": "medium",
+        "reason": "Corrupts historical assessment integrity, breaks IN_PROGRESS MCQ submissions, and triggers 500 server errors."
+      },
+      "overall_severity": "medium"
+    },
+    "confidence": {
+      "score": "high",
+      "reason": "Directly verified in TeacherContentService.java lines 510-541, 899-909, and 1065-1089."
+    }
+  },
+  {
+    "verdict": "confirmed",
+    "fingerprint": "SEC3-009",
+    "title": "EnumerationNormalizer strips C-programming operators and Unicode minus signs during deterministic grading",
+    "description": "EnumerationNormalizer.stripSurroundingPunctuation treats all Unicode punctuation characters including *, &, %, #, +, -, /, \\ as decorative edge punctuation unless matching narrow numeric rules. Consequently *ptr collapses to ptr, &x to x, %d to d, #include to include, i-- to i, and Unicode en-dash minus (–3) to 3.",
+    "root_cause": "isUnicodePunctuation matches CONNECTOR/DASH/OTHER_PUNCTUATION broadly, stripping syntactically meaningful C operators and failing to normalize Unicode dashes before digits.",
+    "intended_behavior": "Preserve C-programming and mathematical operator tokens (*, &, %, #, +, -, _, /, \\, <, >, =, ~, ^, |) while stripping decorative quotes/brackets/periods, and normalize Unicode minus/en-dash/em-dash before digits to ASCII '-'.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "backend/src/main/java/com/learningpal/service/EnumerationNormalizer.java",
+        "line": 20,
+        "scope": "EnumerationNormalizer.normalize",
+        "description": "Invoked by GradingService on all ENUMERATION answers and teacher answer keys."
+      },
+      {
+        "kind": "propagation",
+        "file": "backend/src/main/java/com/learningpal/service/EnumerationNormalizer.java",
+        "line": 34,
+        "scope": "EnumerationNormalizer.stripSurroundingPunctuation",
+        "description": "Strips leading * & % # and trailing - / \\ using isUnicodePunctuation (lines 76-87)."
+      },
+      {
+        "kind": "sink",
+        "file": "backend/src/main/java/com/learningpal/service/EnumerationNormalizer.java",
+        "line": 99,
+        "scope": "EnumerationNormalizer.matchesAny",
+        "description": "Awards full points when wrong student answer 'ptr' equals normalized teacher key '*ptr'."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "backend/src/main/java/com/learningpal/service/EnumerationNormalizer.java",
+        "line": 44,
+        "description": "isUnicodePunctuation returns true for *, &, %, # (OTHER_PUNCTUATION) and - (DASH_PUNCTUATION), stripping C operators and Unicode minus."
+      }
+    ],
+    "conditions": [
+      {
+        "kind": "data_state",
+        "description": "ENUMERATION question containing C syntax (*ptr, &x, %d, #include, i--) or negative integer with Unicode dash."
+      }
+    ],
+    "execution": {
+      "attacker_perspective": "Student entering incorrect non-pointer identifier 'ptr' on a C question whose answer key is '*ptr'.",
+      "payloads": [
+        "ptr (vs acceptedAnswer *ptr)",
+        "x (vs acceptedAnswer &x)",
+        "–3 (Unicode en-dash)"
+      ],
+      "instructions": [
+        "Call EnumerationNormalizer.normalize(\"*ptr\") and EnumerationNormalizer.normalize(\"ptr\").",
+        "Compare the two normalized results and inspect EnumerationNormalizer.normalize(\"\\u20133\")."
+      ],
+      "observed_result": "Both \"*ptr\" and \"ptr\" normalize to \"ptr\", while \"–3\" strips the dash to \"3\" instead of \"-3\"."
+    },
+    "remediation": {
+      "strategy": "Normalize leading Unicode minus/dashes before digits to ASCII '-', and only strip decorative punctuation while explicitly preserving C/math operator characters.",
+      "code_changes": [
+        {
+          "file_name": "backend/src/main/java/com/learningpal/service/EnumerationNormalizer.java",
+          "fixed_code": "Normalize Unicode dashes before digits and exclude C/math operator chars from edge stripping."
+        }
+      ]
+    },
+    "severity": {
+      "likelihood": {
+        "score": "medium",
+        "reason": "C programming is the core curriculum of LearningPal, making pointer/address/format answers routine."
+      },
+      "impact": {
+        "score": "medium",
+        "reason": "Awards false-positive credit for wrong answers and penalizes copy-pasted Unicode minus signs, skewing deterministic mastery."
+      },
+      "overall_severity": "medium"
+    },
+    "confidence": {
+      "score": "high",
+      "reason": "Directly verified in EnumerationNormalizer.java lines 20-104."
+    }
+  },
+  {
+    "verdict": "confirmed",
+    "fingerprint": "SEC3-010",
+    "title": "Foreign-ID error oracles, pre-auth AI 503 leak, unstripped SECTION delimiters, and unbounded AI rubric points",
+    "description": "Multiple endpoints distinguish nonexistent IDs from foreign-tenant IDs (or return 503 before auth/ownership in TeacherAiService.createJob). Additionally, AiPromptBuilder omits SECTION_START/SECTION_END sanitization, AiResponseParser/TeacherAiService/TeacherContentService omit upper bounds (points <= 100, maxPoints <= 100, choice <= 300) risking integer overflow on rubric totals, and ApproveSelectedRequest allows null draft IDs.",
+    "root_cause": "Inconsistent order of auth/ownership checks, divergent error messages/codes between orElseThrow and mismatch checks, missing delimiter scrubbing in AiPromptBuilder, and missing upper bounds in AI/content validation.",
+    "intended_behavior": "Auth/ownership checks must precede 503 in createJob; missing vs foreign secondary/path IDs must throw identical exception types and generic messages; prompt builders must strip SECTION_START/SECTION_END markers; draft and rubric bounds must enforce maxPoints <= 100, finite points <= 100, choice <= 300, and List<@NotNull Long>.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "backend/src/main/java/com/learningpal/service/ai/TeacherAiService.java",
+        "line": 118,
+        "scope": "TeacherAiService.createJob",
+        "description": "Checks aiConfig.isEnabled() (returning 503) before getActiveTeacher and requireOwnedSubject."
+      },
+      {
+        "kind": "propagation",
+        "file": "backend/src/main/java/com/learningpal/service/ai/AiPromptBuilder.java",
+        "line": 94,
+        "scope": "AiPromptBuilder.buildUserPrompt",
+        "description": "Embeds untrusted sectionText between SECTION_START and SECTION_END without stripping those delimiter literals (also line 116)."
+      },
+      {
+        "kind": "sink",
+        "file": "backend/src/main/java/com/learningpal/service/ai/AiResponseParser.java",
+        "line": 304,
+        "scope": "AiResponseParser.validateEssay",
+        "description": "Accepts maxPts up to Integer.MAX_VALUE per criterion (totalPoints overflows int) and up to 500-char MCQ choices (line 176) without upper point caps."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "backend/src/main/java/com/learningpal/service/GradingService.java",
+        "line": 117,
+        "description": "Distinct 400 messages distinguish missing Choice ID from foreign Choice ID; similar oracle patterns appear in TeacherClassService:960-973, TeacherAiService:129-133, TeacherFileService:159-163, TeacherContentService:502-506, and MeasurementRatingService:65-70."
+      },
+      {
+        "file": "backend/src/main/java/com/learningpal/service/ai/AiResponseParser.java",
+        "line": 239,
+        "description": "Enumeration points check >0 without finite or <=100 ceiling; TeacherAiService draft edit/approve and TeacherContentService rubric sum lack bounds."
+      }
+    ],
+    "conditions": [
+      {
+        "kind": "authentication_level",
+        "description": "Authenticated user probing secondary entity IDs or uploading text / receiving LLM JSON payloads."
+      }
+    ],
+    "execution": {
+      "attacker_perspective": "Probing foreign ID existence via error string differences, leaking server AI configuration before 404 ownership checks, or supplying oversized rubric maxPoints.",
+      "payloads": [
+        "POST /api/teacher/subjects/{foreignSubjectId}/files/{fileId}/ai/generate (returns 503 instead of 404 when AI disabled)",
+        "\"maxPoints\": 2147483647"
+      ],
+      "instructions": [
+        "Disable app.llm.enabled and POST to /api/teacher/subjects/{foreignSubjectId}/files/1/ai/generate as a non-owner teacher.",
+        "Submit rubric criteria with maxPoints = 2147483647 or crafted document text containing <<<SECTION_END>>>."
+      ],
+      "observed_result": "createJob leaks 503 ahead of 404; missing vs foreign secondary IDs emit distinct messages; prompt section markers pass through unescaped; excessive rubric points are accepted."
+    },
+    "remediation": {
+      "strategy": "Move teacher/subject ownership checks above 503 in createJob; unify missing vs foreign exception types/messages across services (keeping required 400 contract on body IDs/GradingService); strip SECTION_START/SECTION_END; enforce bounds in parser/services and @NotNull in ApproveSelectedRequest.",
+      "code_changes": [
+        {
+          "file_name": "backend/src/main/java/com/learningpal/service/ai/TeacherAiService.java",
+          "fixed_code": "Enforce ownership before 503 and unify topic oracle + draft bounds."
+        },
+        {
+          "file_name": "backend/src/main/java/com/learningpal/service/ai/AiPromptBuilder.java",
+          "fixed_code": "Strip SECTION_START/SECTION_END markers from extracted section text."
+        }
+      ]
+    },
+    "severity": {
+      "likelihood": {
+        "score": "medium",
+        "reason": "Direct parameter probing and untrusted file text easily trigger these paths."
+      },
+      "impact": {
+        "score": "medium",
+        "reason": "Discloses existence/state across tenant boundaries and risks prompt delimiter breakout or integer overflow on rubric totals."
+      },
+      "overall_severity": "medium"
+    },
+    "confidence": {
+      "score": "high",
+      "reason": "Directly verified across TeacherAiService.java, AiPromptBuilder.java, AiResponseParser.java, GradingService.java, TeacherClassService.java, TeacherFileService.java, TeacherContentService.java, and MeasurementRatingService.java."
+    }
+  },
+  {
+    "verdict": "confirmed",
+    "fingerprint": "SEC3-011",
+    "title": "Missing /api/survey/** URL role rule and drift in ISOLATION_MATRIX.md / IsolationMatrixTests",
+    "description": "SecurityConfig omits an explicit .requestMatchers(\"/api/survey\", \"/api/survey/**\").hasAnyRole(\"STUDENT\", \"TEACHER\") rule, relying only on service checks (returning 400 instead of 403 for Admin/SuperAdmin). Additionally, docs/ISOLATION_MATRIX.md omits 6 endpoints (/api/student/pal, /api/super/**) and retains stale descriptions while IsolationMatrixTests.java:904 still tests removed POST /api/super/admins.",
+    "root_cause": "SecurityConfig was not updated when /api/survey and /api/super endpoints were finalized, and documentation/test synchronization lagged behind service fixes.",
+    "intended_behavior": "SecurityConfig must explicitly restrict /api/survey and /api/survey/** to STUDENT/TEACHER roles, and docs/ISOLATION_MATRIX.md plus IsolationMatrixTests.java must accurately cover all endpoints.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "backend/src/main/java/com/learningpal/config/SecurityConfig.java",
+        "line": 77,
+        "scope": "SecurityConfig.securityFilterChain",
+        "description": "Falls through /api/survey/** to .anyRequest().authenticated() without role guard."
+      },
+      {
+        "kind": "sink",
+        "file": "backend/src/test/java/com/learningpal/IsolationMatrixTests.java",
+        "line": 904,
+        "scope": "IsolationMatrixTests",
+        "description": "Still targets obsolete POST /api/super/admins while real /api/super/** and /api/student/pal endpoints are undocumented in ISOLATION_MATRIX.md."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "docs/ISOLATION_MATRIX.md",
+        "line": 39,
+        "description": "Still states 400 on foreign validation topicId (fixed to 404 in SEC2-006) and lacks /api/student/pal plus /api/super/** endpoints."
+      }
+    ],
+    "conditions": [
+      {
+        "kind": "authorization_role",
+        "description": "Authenticated ADMIN or SUPER_ADMIN calling /api/survey."
+      }
+    ],
+    "execution": {
+      "attacker_perspective": "Admin/SuperAdmin bypassing SecurityFilterChain role check on /api/survey and drift masking missing regression coverage.",
+      "payloads": [
+        "GET /api/survey"
+      ],
+      "instructions": [
+        "Authenticate as ADMIN and call GET /api/survey or inspect SecurityConfig.java lines 72-77.",
+        "Run GET/POST /api/super/admins vs documented routes in docs/ISOLATION_MATRIX.md."
+      ],
+      "observed_result": "Filter chain permits ADMIN/SUPER_ADMIN through to SurveyController instead of returning 403 at SecurityFilterChain."
+    },
+    "remediation": {
+      "strategy": "Add .requestMatchers(\"/api/survey\", \"/api/survey/**\").hasAnyRole(\"STUDENT\", \"TEACHER\") to SecurityConfig.java and synchronize docs/ISOLATION_MATRIX.md and IsolationMatrixTests.java with all current endpoints.",
+      "code_changes": [
+        {
+          "file_name": "backend/src/main/java/com/learningpal/config/SecurityConfig.java",
+          "fixed_code": "Restrict /api/survey and /api/survey/** to STUDENT and TEACHER roles."
+        },
+        {
+          "file_name": "docs/ISOLATION_MATRIX.md",
+          "fixed_code": "Add /api/student/pal and /api/super/** rows and fix stale notes."
+        }
+      ]
+    },
+    "severity": {
+      "likelihood": {
+        "score": "low",
+        "reason": "Service-level role checks prevent survey submission by admins, making this a defense-in-depth and test-coverage gap."
+      },
+      "impact": {
+        "score": "low",
+        "reason": "GET /api/survey only exposes static survey questions, while matrix drift reduces auditability."
+      },
+      "overall_severity": "low"
+    },
+    "confidence": {
+      "score": "high",
+      "reason": "Directly verified in SecurityConfig.java, docs/ISOLATION_MATRIX.md, and IsolationMatrixTests.java."
+    }
+  },
+  {
+    "verdict": "confirmed",
+    "fingerprint": "SEC3-012",
+    "title": "Defense-in-depth gaps: unbounded loginAttempts map, ZIP size header trust, AI quota/cancel/delete races, and partial Pal clobbering",
+    "description": "Seven defense-in-depth weaknesses: (1) AuthService.loginAttempts map grows without bound and user==null skips BCrypt timing; (2) AuthService.updateStudentPal overwrites omitted fields on partial PATCH; (3) DocumentExtractionService.inspectDocx trusts spoofable entry.getSize()>0 instead of streaming real byte counts; (4) AiGradeSuggestionService counts rate limits before LLM errors so failed calls bypass hourly quota; (5) AiGenerationWorkerService.processJob can overwrite concurrent CANCELLED state; (6) TeacherFileService.deleteFile does not block active QUEUED/RUNNING jobs; (7) DTOs/controllers omit upper @Size, control-char, and @Valid checks.",
+    "root_cause": "Missing bounds/cleanup on login cache and stream reader, unguarded partial updates, pre-failure rate counting only against saved DB rows, missing final cancellation check, missing active-job delete check, and missing Bean Validation bounds.",
+    "intended_behavior": "Bound loginAttempts and run constant-time BCrypt check when user==null; apply only non-null PATCH fields in updateStudentPal; reject ISO control chars; always stream-count DOCX uncompressed bytes; count failed LLM suggestion attempts toward hourly quota; re-check cancel before COMPLETED save; block file deletion (409) during active AI jobs; enforce DTO @Size/@Valid bounds.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "backend/src/main/java/com/learningpal/service/AuthService.java",
+        "line": 140,
+        "scope": "AuthService.login",
+        "description": "Short-circuits BCrypt when user==null and inserts unbounded keys into loginAttempts (line 41)."
+      },
+      {
+        "kind": "propagation",
+        "file": "backend/src/main/java/com/learningpal/service/DocumentExtractionService.java",
+        "line": 168,
+        "scope": "DocumentExtractionService.inspectDocx",
+        "description": "Skips actual stream read whenever zip entry header reports size > 0."
+      },
+      {
+        "kind": "sink",
+        "file": "backend/src/main/java/com/learningpal/service/TeacherFileService.java",
+        "line": 378,
+        "scope": "TeacherFileService.deleteFile",
+        "description": "Deletes jobs and disk file without checking whether an AiGenerationJob is currently QUEUED or RUNNING."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "backend/src/main/java/com/learningpal/service/AuthService.java",
+        "line": 201,
+        "description": "Calls applyPalPreferences unconditionally on partial PATCH, resetting omitted fields."
+      },
+      {
+        "file": "backend/src/main/java/com/learningpal/service/ai/AiGradeSuggestionService.java",
+        "line": 91,
+        "description": "Counts only persisted AiGradeSuggestion rows so repeatedly failing LLM calls bypass hourly quota; AiGenerationWorkerService:259 lacks cancel recheck."
+      }
+    ],
+    "conditions": [
+      {
+        "kind": "authentication_level",
+        "description": "Varies by sub-item: anonymous for login/signup or authenticated teacher/student for upload, suggestion, and profile APIs."
+      }
+    ],
+    "execution": {
+      "attacker_perspective": "Flooding login with unique emails, uploading a crafted DOCX with spoofed small entry.getSize(), or repeatedly triggering failing AI grade suggestions.",
+      "payloads": [
+        "Crafted DOCX zip entry whose header declares size=12 bytes while compressed stream expands >50MB",
+        "PATCH /api/student/pal {\"palAccessory\":\"crown\"}"
+      ],
+      "instructions": [
+        "Inspect DocumentExtractionService.inspectDocx lines 167-184 and AuthService.updateStudentPal line 201.",
+        "Send a partial PATCH /api/student/pal or invoke failed suggestEssayGrade calls past hourly cap."
+      ],
+      "observed_result": "Header-declared ZIP sizes bypass decompression counting; partial Pal updates clobber unset fields; failed LLM calls do not increment quota."
+    },
+    "remediation": {
+      "strategy": "Harden AuthService map cap, dummy BCrypt compare, control-char check, and partial PATCH; always stream-count ZIP bytes; track failed AI suggestion attempts per teacher/hour; re-check cancel in worker; return 409 on deleting file with active AI job; add @Size/@Valid DTO guards.",
+      "code_changes": [
+        {
+          "file_name": "backend/src/main/java/com/learningpal/service/DocumentExtractionService.java",
+          "fixed_code": "Always stream-read ZIP entries up to MAX_UNCOMPRESSED_BYTES regardless of declared entry size."
+        },
+        {
+          "file_name": "backend/src/main/java/com/learningpal/service/AuthService.java",
+          "fixed_code": "Bound loginAttempts, perform constant-time BCrypt check when user==null, and preserve non-null fields on partial Pal PATCH."
+        }
+      ]
+    },
+    "severity": {
+      "likelihood": {
+        "score": "medium",
+        "reason": "Direct input manipulation cleanly exercises partial PATCH clobbering, crafted ZIP headers, and login map growth."
+      },
+      "impact": {
+        "score": "low",
+        "reason": "Bounded impact across DoS resistance, account enumeration timing, data loss on partial updates, and quota accuracy."
+      },
+      "overall_severity": "low"
+    },
+    "confidence": {
+      "score": "high",
+      "reason": "Directly verified in AuthService.java, DocumentExtractionService.java, AiGradeSuggestionService.java, AiGenerationWorkerService.java, and TeacherFileService.java."
+    }
+  },
+  {
+    "verdict": "confirmed",
+    "fingerprint": "SEC3-013",
+    "title": "Missing backend security headers and frontend session cleanup, URL scheme validation, and broken suggestion route",
+    "description": "SecurityConfig omits Content-Security-Policy, Referrer-Policy, and Permissions-Policy headers; AuthContext omits clearing lp_attempt_draft_* and learningpal_pal_ach_* localStorage keys on logout and lacks cross-tab storage synchronization; teacherService.js calls nonexistent /teacher/subjects/suggestions; SubjectDashboard.jsx and TeacherSubjectDetail.jsx bind href={res.url} without verifying ^https?://; and content.js claims AI never grades or only drafts locally.",
+    "root_cause": "SecurityConfig relies only on default Spring headers; AuthContext removes only session/user keys; frontend route/href helpers and marketing copy fell out of sync with backend features.",
+    "intended_behavior": "Add explicit CSP/Referrer-Policy/Permissions-Policy headers in SecurityConfig; clear lp_attempt_draft_* and learningpal_pal_ach_* on logout/expiry and sync logout across tabs; fix /teacher/subjects/suggest route; guard rendered links with ^https?://; update landing AI honesty copy.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "frontend/src/context/AuthContext.jsx",
+        "line": 124,
+        "scope": "AuthContext.logout",
+        "description": "Clears token and user keys while leaving lp_attempt_draft_* and learningpal_pal_ach_* entries in localStorage."
+      },
+      {
+        "kind": "propagation",
+        "file": "frontend/src/pages/SubjectDashboard.jsx",
+        "line": 916,
+        "scope": "SubjectDashboard",
+        "description": "Renders <a href={res.url}> without verifying ^https?:// scheme on client render (same at TeacherSubjectDetail.jsx:2371)."
+      },
+      {
+        "kind": "sink",
+        "file": "frontend/src/services/teacherService.js",
+        "line": 245,
+        "scope": "teacherService.getSubjectSuggestions",
+        "description": "Calls /teacher/subjects/suggestions instead of backend @GetMapping(\"/suggest\")."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "backend/src/main/java/com/learningpal/config/SecurityConfig.java",
+        "line": 53,
+        "description": "SecurityFilterChain omits Content-Security-Policy, Referrer-Policy, and Permissions-Policy header configuration."
+      },
+      {
+        "file": "frontend/src/data/content.js",
+        "line": 120,
+        "description": "States AI drafts only multiple-choice via local model, whereas Gemini provider and Enumeration/Essay drafting + AI rubric suggestions now exist."
+      }
+    ],
+    "conditions": [
+      {
+        "kind": "user_interaction",
+        "description": "Shared browser logout, teacher subject creation autocomplete, or viewing rendered link resources."
+      }
+    ],
+    "execution": {
+      "attacker_perspective": "Next user on shared workstation reading leftover lp_attempt_draft_* answers from localStorage, or broken autocomplete request.",
+      "payloads": [
+        "localStorage keys matching lp_attempt_draft_* after logout",
+        "GET /api/teacher/subjects/suggestions"
+      ],
+      "instructions": [
+        "Save an assessment draft, log out via AuthContext.logout(), and inspect localStorage.",
+        "Inspect HTTP response headers on API responses and verify /teacher/subjects/suggestions vs /suggest."
+      ],
+      "observed_result": "Draft answers remain in localStorage after logout; API lacks CSP/Referrer/Permissions headers; autocomplete hits 404/broken path."
+    },
+    "remediation": {
+      "strategy": "Add explicit CSP/Referrer/Permissions headers in SecurityConfig; clean up lp_attempt_draft_* and learningpal_pal_ach_* plus cross-tab storage listener in AuthContext; fix /teacher/subjects/suggest; validate ^https?:// hrefs in SubjectDashboard and TeacherSubjectDetail; update content.js.",
+      "code_changes": [
+        {
+          "file_name": "backend/src/main/java/com/learningpal/config/SecurityConfig.java",
+          "fixed_code": "Configure CSP, Referrer-Policy, and Permissions-Policy response headers."
+        },
+        {
+          "file_name": "frontend/src/context/AuthContext.jsx",
+          "fixed_code": "Clear lp_attempt_draft_* and learningpal_pal_ach_* on logout/session expiry and listen to storage events."
+        }
+      ]
+    },
+    "severity": {
+      "likelihood": {
+        "score": "low",
+        "reason": "Backend URL sanitization already enforces http/https on save, and localStorage residue affects shared browsers."
+      },
+      "impact": {
+        "score": "low",
+        "reason": "Improves browser defense-in-depth, shared-device privacy, UI reliability, and transparent documentation."
+      },
+      "overall_severity": "low"
+    },
+    "confidence": {
+      "score": "high",
+      "reason": "Directly verified across SecurityConfig.java, AuthContext.jsx, teacherService.js, SubjectDashboard.jsx, TeacherSubjectDetail.jsx, and content.js."
+    }
+  },
+  {
+    "verdict": "confirmed",
+    "fingerprint": "SEC3-014",
+    "title": "Dev-only frontend dependency advisory in esbuild/vite (GHSA-67mh-4wv8-2f99, deferred)",
+    "description": "npm audit reports 2 dev-only vulnerabilities (1 moderate, 1 high) in esbuild <=0.24.2 and vite <=6.4.3 allowing local websites to request arbitrary URLs from the Vite dev server (GHSA-67mh-4wv8-2f99). Production builds (dist/) are unaffected.",
+    "root_cause": "frontend/package.json pins vite@^5.x which depends on esbuild@0.21.5; upstream patch requires a breaking major upgrade to vite@8.4.0.",
+    "intended_behavior": "Upgrade Vite and Esbuild to patched releases during a planned breaking-upgrade maintenance window while keeping dev server bound to localhost only.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "frontend/package-lock.json",
+        "line": 2717,
+        "scope": "node_modules/vite",
+        "description": "Vite 5 dev dependency pulls esbuild@0.21.5 at line 1606 affected by GHSA-67mh-4wv8-2f99."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "frontend/package-lock.json",
+        "line": 1606,
+        "description": "esbuild 0.21.5 reported by npm audit (1 moderate, 1 high) with fix requiring breaking upgrade to vite@8.4.0."
+      }
+    ],
+    "conditions": [
+      {
+        "kind": "system_configuration",
+        "description": "Developer actively runs the Vite dev server locally while browsing untrusted websites; inapplicable to production builds."
+      }
+    ],
+    "execution": {
+      "attacker_perspective": "Untrusted webpage sending cross-origin requests to localhost:5173 while local vite dev server is running.",
+      "payloads": [
+        "npm audit"
+      ],
+      "instructions": [
+        "Run npm audit inside frontend/."
+      ],
+      "observed_result": "npm audit exits with code 1 reporting 2 dev-only vulnerabilities (GHSA-67mh-4wv8-2f99) requiring breaking upgrade to vite@8.4.0."
+    },
+    "remediation": {
+      "strategy": "Deferred per scope (breaking upgrade to vite@8 out of scope). Recommend upgrading Vite to >=8.4.0 separately and keeping dev server strictly on loopback during development."
+    },
+    "severity": {
+      "likelihood": {
+        "score": "low",
+        "reason": "Affects only local development server while running alongside untrusted browser tabs."
+      },
+      "impact": {
+        "score": "low",
+        "reason": "Does not affect compiled production frontend artifacts or backend runtime."
+      },
+      "overall_severity": "low"
+    },
+    "confidence": {
+      "score": "high",
+      "reason": "Directly observed from npm audit output and frontend/package-lock.json lines 1606 and 2717."
+    }
+  }
+]

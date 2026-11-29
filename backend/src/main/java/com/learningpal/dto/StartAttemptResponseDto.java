@@ -1,5 +1,6 @@
 package com.learningpal.dto;
 
+import java.time.Instant;
 import java.util.List;
 
 /**
@@ -11,6 +12,12 @@ public record StartAttemptResponseDto(
         String assessmentTitle,
         String description,
         Integer attemptNumber,
-        List<QuestionItemDto> questions
+        List<QuestionItemDto> questions,
+        Instant startedAt,
+        Integer timeLimitMinutes,
+        boolean strictMode,
+        int tabSwitchCount,
+        int fullscreenExitCount,
+        int pasteAttemptCount,
+        boolean flagged
 ) {}
-

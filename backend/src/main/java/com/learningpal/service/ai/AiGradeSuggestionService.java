@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Generates on-demand AI rubric grade suggestions for ESSAY answers.
@@ -43,6 +44,7 @@ public class AiGradeSuggestionService {
     private final TenantAccess tenantAccess;
     private final ObjectMapper objectMapper;
     private final AiResponseParser responseParser;
+    private final ConcurrentHashMap<Long, List<Instant>> recentAttemptTimestamps = new ConcurrentHashMap<>();
 
     public AiGradeSuggestionService(
             AiConfigProperties aiConfig,
@@ -86,19 +88,21 @@ public class AiGradeSuggestionService {
             throw new ServiceUnavailableException("AI grade suggestions are unavailable: Gemini API key is not configured.");
         }
 
-        if (aiConfig.getMaxSuggestionsPerTeacherPerHour() > 0) {
-            Instant oneHourAgo = Instant.now().minus(1, ChronoUnit.HOURS);
-            long recent = suggestionRepository.countByTeacherAndCreatedAtAfter(teacher, oneHourAgo);
-            if (recent >= aiConfig.getMaxSuggestionsPerTeacherPerHour()) {
-                throw new RateLimitException("Hourly AI suggestion limit reached ("
-                        + aiConfig.getMaxSuggestionsPerTeacherPerHour() + " suggestions/hour). Please grade manually or try again later.");
-            }
-        }
-
         Question question = answer.getQuestion();
         List<EssayRubricCriterion> criteria = rubricCriterionRepository.findByQuestionOrderByDisplayOrderAsc(question);
         if (criteria.isEmpty()) {
             throw new BadRequestException("Essay question has no rubric criteria configured.");
+        }
+
+        if (aiConfig.getMaxSuggestionsPerTeacherPerHour() > 0) {
+            int maxPerHour = aiConfig.getMaxSuggestionsPerTeacherPerHour();
+            Instant oneHourAgo = Instant.now().minus(1, ChronoUnit.HOURS);
+            long savedRecent = suggestionRepository.countByTeacherAndCreatedAtAfter(teacher, oneHourAgo);
+            long attemptedRecent = countRecentAttempts(teacher.getId(), oneHourAgo);
+            if (Math.max(savedRecent, attemptedRecent) >= maxPerHour) {
+                throw new RateLimitException("Hourly AI suggestion limit reached ("
+                        + maxPerHour + " suggestions/hour). Please grade manually or try again later.");
+            }
         }
 
         String studentAnswer = answer.getTextAnswer() != null ? answer.getTextAnswer().trim() : "";
@@ -108,6 +112,7 @@ public class AiGradeSuggestionService {
         String modelName;
 
         if (studentAnswer.length() < MIN_ANSWER_LENGTH_FOR_LLM) {
+            recordTeacherAttempt(teacher.getId());
             // Avoid calling the LLM for empty or trivially short (<10 char) answers
             List<AiCriterionSuggestionDto> zeroCriteria = criteria.stream()
                     .map(c -> new AiCriterionSuggestionDto(c.getId(), 0, "Student answer is empty or under 10 characters."))
@@ -119,6 +124,8 @@ public class AiGradeSuggestionService {
             providerName = "local-rule";
             modelName = "short-answer-check";
         } else {
+            // WHY: Record quota usage before the external LLM call so failed/timed-out calls cannot bypass hourly rate limits.
+            recordTeacherAttempt(teacher.getId());
             providerName = aiConfig.getProvider();
             modelName = aiConfig.getActiveModel();
             parsed = invokeLlmWithSingleRepair(
@@ -290,22 +297,38 @@ public class AiGradeSuggestionService {
         return teacher;
     }
 
+    private long countRecentAttempts(Long teacherId, Instant cutoff) {
+        List<Instant> list = recentAttemptTimestamps.get(teacherId);
+        if (list == null) {
+            return 0L;
+        }
+        synchronized (list) {
+            list.removeIf(ts -> ts.isBefore(cutoff));
+            return list.size();
+        }
+    }
+
+    private void recordTeacherAttempt(Long teacherId) {
+        Instant now = Instant.now();
+        Instant cutoff = now.minus(1, ChronoUnit.HOURS);
+        List<Instant> list = recentAttemptTimestamps.computeIfAbsent(teacherId, k -> new ArrayList<>());
+        synchronized (list) {
+            list.removeIf(ts -> ts.isBefore(cutoff));
+            list.add(now);
+        }
+    }
+
     private Answer requireOwnedAttemptAnswer(User teacher, Long classId, Long attemptId, Long answerId) {
         ClassEntity cls = tenantAccess.requireOwnedClass(teacher, classId, classEntityRepository);
         Attempt attempt = attemptRepository.findById(attemptId)
-                .orElseThrow(() -> new ResourceNotFoundException("Attempt not found: " + attemptId));
-        if (attempt.getClassId() == null || !attempt.getClassId().equals(cls.getId())) {
-            throw new ResourceNotFoundException("Attempt not found in class: " + attemptId);
-        }
+                .filter(a -> a.getClassId() != null && a.getClassId().equals(cls.getId()))
+                .orElseThrow(() -> new ResourceNotFoundException("Resource not found"));
         if (attempt.getStatus() != AttemptStatus.SUBMITTED) {
             throw new BadRequestException("Only submitted attempts can be graded.");
         }
-        Answer answer = answerRepository.findById(answerId)
-                .orElseThrow(() -> new ResourceNotFoundException("Answer not found: " + answerId));
-        if (!answer.getAttempt().getId().equals(attempt.getId())) {
-            throw new ResourceNotFoundException("Answer does not belong to attempt: " + answerId);
-        }
-        return answer;
+        return answerRepository.findById(answerId)
+                .filter(ans -> ans.getAttempt().getId().equals(attempt.getId()))
+                .orElseThrow(() -> new ResourceNotFoundException("Resource not found"));
     }
 
     private Answer requireOwnedEssayAnswer(User teacher, Long classId, Long attemptId, Long answerId) {

@@ -4,6 +4,7 @@ import { ArrowRight, Settings, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import PalAvatar from './PalAvatar';
 import { getPalProfile } from '../utils/palEngine';
+import { Button, NotebookModal } from './NotebookPrimitives';
 
 const PalContext = createContext(null);
 const AUTO_DISMISS_MS = 6000;
@@ -63,6 +64,7 @@ export function FloatingPal() {
   const [open, setOpen] = useState(false);
   const [hasUnread, setHasUnread] = useState(false);
   const [pinned, setPinned] = useState(false);
+  const [showSettingsConfirm, setShowSettingsConfirm] = useState(false);
   const timerRef = useRef(null);
 
   const moment = ctx?.moment || null;
@@ -85,6 +87,10 @@ export function FloatingPal() {
       setOpen(false);
     }, AUTO_DISMISS_MS);
   }, [clearDismissTimer]);
+
+  useEffect(() => {
+    setShowSettingsConfirm(false);
+  }, [location.pathname]);
 
   // Decide whether to auto-pop the speech bubble when a new page moment arrives
   useEffect(() => {
@@ -155,10 +161,11 @@ export function FloatingPal() {
   };
 
   return (
-    <div
-      className="fixed bottom-4 right-4 sm:bottom-5 sm:right-5 z-40 flex flex-col items-end gap-2 pointer-events-none"
-      aria-live="polite"
-    >
+    <>
+      <div
+        className="fixed bottom-4 right-4 sm:bottom-5 sm:right-5 z-40 flex flex-col items-end gap-2 pointer-events-none"
+        aria-live="polite"
+      >
       {/* Speech Bubble */}
       {open && (
         <div
@@ -205,10 +212,15 @@ export function FloatingPal() {
             <button
               type="button"
               onClick={() => {
-                handleDismiss();
-                navigate('/settings');
+                if (isQuizRoute) {
+                  handleDismiss();
+                  setShowSettingsConfirm(true);
+                } else {
+                  handleDismiss();
+                  navigate('/settings');
+                }
               }}
-              className="inline-flex items-center gap-1 text-[11px] font-semibold text-ink-muted dark:text-chalkboard-muted hover:text-ink dark:hover:text-chalkboard-chalk transition focus:outline-none focus-visible:ring-2 focus-visible:ring-redpen rounded px-1 py-0.5"
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-ink-muted dark:text-chalkboard-muted hover:text-ink dark:hover:text-chalkboard-chalk transition focus:outline-none focus-visible:ring-2 focus-visible:ring-redpen rounded px-1 py-0.5 cursor-pointer"
               title="Study Pal Settings"
             >
               <Settings className="w-3.5 h-3.5" aria-hidden="true" />
@@ -251,5 +263,46 @@ export function FloatingPal() {
         />
       </button>
     </div>
+
+    {/* Confirmation modal rendered outside pointer-events-none wrapper so buttons are interactive */}
+    <NotebookModal
+      open={showSettingsConfirm}
+      onClose={() => setShowSettingsConfirm(false)}
+      title="Leave Assessment for Settings?"
+      subtitle="Your quiz timer will keep running while you are away."
+      maxWidth="max-w-md"
+    >
+      <div className="space-y-4">
+        <p className="text-sm text-ink-muted dark:text-chalkboard-muted">
+          Your draft answers are saved locally, but leaving this page does <strong>not</strong> pause the
+          countdown timer. Are you sure you want to open Settings before submitting?
+        </p>
+        <div className="flex items-center gap-3">
+          <Button
+            variant="primary"
+            size="md"
+            className="flex-1"
+            onClick={() => setShowSettingsConfirm(false)}
+          >
+            Stay in Quiz
+          </Button>
+          <Button
+            variant="secondary"
+            size="md"
+            className="flex-1"
+            onClick={() => {
+              setShowSettingsConfirm(false);
+              if (document.fullscreenElement && document.exitFullscreen) {
+                document.exitFullscreen().catch(() => {});
+              }
+              navigate('/settings');
+            }}
+          >
+            Leave to Settings
+          </Button>
+        </div>
+      </div>
+    </NotebookModal>
+    </>
   );
 }

@@ -63,10 +63,11 @@ public class MeasurementRatingService {
                 .orElseThrow(() -> new ResourceNotFoundException("Student not found: " + studentEmail));
 
         Topic topic = topicRepository.findById(topicId)
-                .orElseThrow(() -> new ResourceNotFoundException("Topic not found: " + topicId));
+                .orElseThrow(() -> new ResourceNotFoundException("Resource not found"));
 
-        if (topic.getSubject() == null || !enrollmentRepository.existsByStudentAndSubject(student, topic.getSubject())) {
-            throw new ResourceNotFoundException("Student is not enrolled in a class for this topic");
+        if (!isSubjectVisibleToStudent(topic.getSubject(), student)
+                || !enrollmentRepository.existsByStudentAndSubject(student, topic.getSubject())) {
+            throw new ResourceNotFoundException("Resource not found");
         }
 
         MasteryStatus topicStatus = studentTopicMasteryRepository
@@ -100,11 +101,12 @@ public class MeasurementRatingService {
                 .orElseThrow(() -> new ResourceNotFoundException("Student not found: " + studentEmail));
 
         Resource resource = resourceRepository.findById(resourceId)
-                .orElseThrow(() -> new ResourceNotFoundException("Resource not found: " + resourceId));
+                .orElseThrow(() -> new ResourceNotFoundException("Resource not found"));
 
         Subject subject = resource.getTopic() != null ? resource.getTopic().getSubject() : resource.getSubject();
-        if (subject == null || !enrollmentRepository.existsByStudentAndSubject(student, subject)) {
-            throw new ResourceNotFoundException("Student is not enrolled in a class for this resource");
+        if (!isSubjectVisibleToStudent(subject, student)
+                || !enrollmentRepository.existsByStudentAndSubject(student, subject)) {
+            throw new ResourceNotFoundException("Resource not found");
         }
 
         ResourceRating resourceRating = resourceRatingRepository
@@ -367,6 +369,17 @@ public class MeasurementRatingService {
         }
 
         return sb.toString();
+    }
+
+    private boolean isSubjectVisibleToStudent(Subject subject, User student) {
+        if (subject == null) {
+            return false;
+        }
+        if (subject.getOwner() != null && subject.getOwner().getInstitution() != null) {
+            Institution studentInst = student.getInstitution();
+            return studentInst != null && subject.getOwner().getInstitution().getId().equals(studentInst.getId());
+        }
+        return true;
     }
 
     private void validateRatingScore(Integer rating) {

@@ -3,6 +3,7 @@ package com.learningpal.service;
 import com.learningpal.dto.RecommendedResourceDto;
 import com.learningpal.dto.ResourceCompletionResponseDto;
 import com.learningpal.entity.*;
+import com.learningpal.exception.BadRequestException;
 import com.learningpal.exception.ResourceNotFoundException;
 import com.learningpal.repository.ClassEntityRepository;
 import com.learningpal.repository.EnrollmentRepository;
@@ -66,8 +67,10 @@ public class StudentResourceService {
             throw new ResourceNotFoundException("Resource not found");
         }
 
-        Resource resource = resourceRepository.findById(resourceId)
-                .orElseThrow(() -> new ResourceNotFoundException("Resource not found: " + resourceId));
+        Resource resource = requireResourceInSubject(resourceId, classroom.getSubject());
+        if (classroom.getStatus() != ClassStatus.ACTIVE) {
+            throw new BadRequestException("This class is archived. Resources cannot be marked complete.");
+        }
 
         ResourceProgress progress = resourceProgressRepository
                 .findByStudentAndClassroomAndResource(student, classroom, resource)
@@ -90,13 +93,7 @@ public class StudentResourceService {
         Resource resource = resourceRepository.findById(resourceId)
                 .orElseThrow(() -> new ResourceNotFoundException("Resource not found"));
 
-        Subject subject = resource.getTopic() != null ? resource.getTopic().getSubject() : null;
-        if (subject != null && subject.getOwner() != null && subject.getOwner().getInstitution() != null) {
-            Institution studentInst = student.getInstitution();
-            if (studentInst == null || !subject.getOwner().getInstitution().getId().equals(studentInst.getId())) {
-                throw new ResourceNotFoundException("Resource not found");
-            }
-        }
+        Subject subject = requireVisibleEnrolledSubject(resource, student);
         ClassEntity activeClass = resolveActiveClassForStudentAndSubject(student, subject);
 
         if (activeClass != null) {
@@ -128,8 +125,7 @@ public class StudentResourceService {
             throw new ResourceNotFoundException("Resource not found");
         }
 
-        Resource resource = resourceRepository.findById(resourceId)
-                .orElseThrow(() -> new ResourceNotFoundException("Resource not found: " + resourceId));
+        Resource resource = requireResourceInSubject(resourceId, classroom.getSubject());
 
         resourceProgressRepository.findByStudentAndClassroomAndResource(student, classroom, resource)
                 .ifPresent(resourceProgressRepository::delete);
@@ -148,13 +144,7 @@ public class StudentResourceService {
         Resource resource = resourceRepository.findById(resourceId)
                 .orElseThrow(() -> new ResourceNotFoundException("Resource not found"));
 
-        Subject subject = resource.getTopic() != null ? resource.getTopic().getSubject() : null;
-        if (subject != null && subject.getOwner() != null && subject.getOwner().getInstitution() != null) {
-            Institution studentInst = student.getInstitution();
-            if (studentInst == null || !subject.getOwner().getInstitution().getId().equals(studentInst.getId())) {
-                throw new ResourceNotFoundException("Resource not found");
-            }
-        }
+        Subject subject = requireVisibleEnrolledSubject(resource, student);
         ClassEntity activeClass = resolveActiveClassForStudentAndSubject(student, subject);
 
         if (activeClass != null) {
@@ -165,6 +155,43 @@ public class StudentResourceService {
                 .ifPresent(resourceProgressRepository::delete);
 
         return new ResourceCompletionResponseDto(resource.getId(), false, "Resource marked as incomplete.");
+    }
+
+    private Subject resolveSubject(Resource resource) {
+        if (resource == null) {
+            return null;
+        }
+        if (resource.getSubject() != null) {
+            return resource.getSubject();
+        }
+        return resource.getTopic() != null ? resource.getTopic().getSubject() : null;
+    }
+
+    private Resource requireResourceInSubject(Long resourceId, Subject expectedSubject) {
+        Resource resource = resourceRepository.findById(resourceId)
+                .orElseThrow(() -> new ResourceNotFoundException("Resource not found"));
+        Subject resourceSubject = resolveSubject(resource);
+        if (expectedSubject == null || resourceSubject == null || !resourceSubject.getId().equals(expectedSubject.getId())) {
+            throw new ResourceNotFoundException("Resource not found");
+        }
+        return resource;
+    }
+
+    private Subject requireVisibleEnrolledSubject(Resource resource, User student) {
+        Subject subject = resolveSubject(resource);
+        if (subject == null) {
+            throw new ResourceNotFoundException("Resource not found");
+        }
+        if (subject.getOwner() != null && subject.getOwner().getInstitution() != null) {
+            Institution studentInst = student.getInstitution();
+            if (studentInst == null || !subject.getOwner().getInstitution().getId().equals(studentInst.getId())) {
+                throw new ResourceNotFoundException("Resource not found");
+            }
+        }
+        if (!enrollmentRepository.existsByStudentAndSubject(student, subject)) {
+            throw new ResourceNotFoundException("Resource not found");
+        }
+        return subject;
     }
 
     /**

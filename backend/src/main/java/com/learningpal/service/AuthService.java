@@ -35,6 +35,7 @@ public class AuthService {
 
     private static final int MAX_FAILED_ATTEMPTS = 5;
     private static final long LOCKOUT_DURATION_MS = 15 * 60 * 1000L;
+    private static final int MAX_TRACKED_LOGIN_EMAILS = 10_000;
     private static final Set<String> ALLOWED_PAL_STYLES = Set.of("sticky", "owl", "cat", "shiba");
     private static final Set<String> ALLOWED_PAL_COLORS = Set.of("yellow", "mint", "pink", "sky");
     private static final Set<String> ALLOWED_PAL_ACCESSORIES = Set.of("none", "pencil", "scarf", "cape", "crown", "gradcap");
@@ -46,6 +47,7 @@ public class AuthService {
     private final InstitutionRepository institutionRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+    private final String dummyPasswordHash;
 
     public AuthService(UserRepository userRepository,
                        InstitutionRepository institutionRepository,
@@ -55,6 +57,8 @@ public class AuthService {
         this.institutionRepository = institutionRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
+        // Precomputed dummy BCrypt hash to equalize timing when email does not exist
+        this.dummyPasswordHash = passwordEncoder.encode("learningpal-constant-time-dummy-998877");
     }
 
     /**
@@ -69,6 +73,14 @@ public class AuthService {
     public AuthResponse signup(SignupRequest request) {
         if (request.getRole() == null || request.getRole() == Role.ADMIN || request.getRole() == Role.SUPER_ADMIN) {
             throw new BadRequestException("Public signup is only available for STUDENT or TEACHER roles");
+        }
+
+        String trimmedFullName = request.getFullName() != null ? request.getFullName().trim() : "";
+        if (trimmedFullName.isEmpty() || trimmedFullName.length() > 120) {
+            throw new BadRequestException("Full name must be between 1 and 120 characters");
+        }
+        if (trimmedFullName.chars().anyMatch(Character::isISOControl)) {
+            throw new BadRequestException("Full name cannot contain control characters");
         }
 
         if (request.getInstitutionCode() == null || request.getInstitutionCode().isBlank()) {
@@ -89,7 +101,7 @@ public class AuthService {
 
         if (request.getRole() == Role.STUDENT) {
             User student = new User(
-                    request.getFullName().trim(),
+                    trimmedFullName,
                     normalizedEmail,
                     passwordHash,
                     Role.STUDENT,
@@ -102,7 +114,7 @@ public class AuthService {
             return new AuthResponse(token, UserDto.fromEntity(saved), "Student account created successfully");
         } else {
             User teacher = new User(
-                    request.getFullName().trim(),
+                    trimmedFullName,
                     normalizedEmail,
                     passwordHash,
                     Role.TEACHER,
@@ -137,7 +149,12 @@ public class AuthService {
 
         User user = userRepository.findByEmail(normalizedEmail).orElse(null);
 
-        if (user == null || !passwordEncoder.matches(request.getPassword(), user.getPasswordHash())) {
+        if (user == null) {
+            passwordEncoder.matches(request.getPassword(), dummyPasswordHash);
+            recordFailedLogin(normalizedEmail);
+            throw new InvalidCredentialsException("Incorrect email or password");
+        }
+        if (!passwordEncoder.matches(request.getPassword(), user.getPasswordHash())) {
             recordFailedLogin(normalizedEmail);
             throw new InvalidCredentialsException("Incorrect email or password");
         }
@@ -160,6 +177,17 @@ public class AuthService {
 
     private void recordFailedLogin(String email) {
         long now = System.currentTimeMillis();
+        if (loginAttempts.size() >= MAX_TRACKED_LOGIN_EMAILS && !loginAttempts.containsKey(email)) {
+            loginAttempts.entrySet().removeIf(entry ->
+                    (entry.getValue().lockUntil() == 0L || now >= entry.getValue().lockUntil())
+                            && (now - entry.getValue().lastAttempt() > LOCKOUT_DURATION_MS));
+            if (loginAttempts.size() >= MAX_TRACKED_LOGIN_EMAILS) {
+                var it = loginAttempts.keySet().iterator();
+                if (it.hasNext()) {
+                    loginAttempts.remove(it.next());
+                }
+            }
+        }
         loginAttempts.compute(email, (k, current) -> {
             if (current == null || (current.lockUntil() > 0 && now >= current.lockUntil()) || (now - current.lastAttempt() > LOCKOUT_DURATION_MS)) {
                 return new FailedAttempt(1, 0L, now);
@@ -198,7 +226,13 @@ public class AuthService {
         if (user.getStatus() != UserStatus.ACTIVE) {
             throw new AccountStatusException("Account is not active");
         }
-        applyPalPreferences(user, request.palName(), request.palStyle(), request.palColor());
+        // WHY: Preserve existing Pal preferences when omitted from a partial PATCH payload.
+        applyPalPreferences(
+                user,
+                request.palName() != null ? request.palName() : user.getPalName(),
+                request.palStyle() != null ? request.palStyle() : user.getPalStyle(),
+                request.palColor() != null ? request.palColor() : user.getPalColor()
+        );
         if (request.palEnabled() != null) {
             user.setPalEnabled(request.palEnabled());
         }
@@ -230,6 +264,9 @@ public class AuthService {
         String trimmed = request.fullName().trim();
         if (trimmed.length() > 120) {
             throw new BadRequestException("Full name must be 120 characters or fewer");
+        }
+        if (trimmed.chars().anyMatch(Character::isISOControl)) {
+            throw new BadRequestException("Full name cannot contain control characters");
         }
         String normalizedEmail = email.trim().toLowerCase(Locale.ROOT);
         User user = userRepository.findByEmail(normalizedEmail)

@@ -206,7 +206,7 @@ public class DemoDataPopulator implements CommandLineRunner {
     }
 
     private boolean isValidPassword(String pwd) {
-        if (pwd == null || pwd.length() < 8) return false;
+        if (JwtService.isPlaceholderSecret(pwd) || pwd.length() < 8) return false;
         boolean hasLetter = pwd.chars().anyMatch(Character::isLetter);
         boolean hasDigit = pwd.chars().anyMatch(Character::isDigit);
         return hasLetter && hasDigit;

@@ -141,7 +141,9 @@ public class ValidationService {
             Optional<StudentTopicMastery> classMastery = studentTopicMasteryRepository
                     .findByStudentIdAndClassroomIdAndTopicId(student.getId(), cls.getId(), t.getId());
             if (classMastery.isEmpty()) {
-                classMastery = studentTopicMasteryRepository.findByStudentIdAndTopicId(student.getId(), t.getId());
+                // Only fall back to legacy unscoped mastery records (classroom == null), never another class
+                classMastery = studentTopicMasteryRepository
+                        .findByStudentIdAndClassroomIsNullAndTopicId(student.getId(), t.getId());
             }
 
             int distinctCount = distinctQuestionsByTopic.getOrDefault(t.getId(), Collections.emptySet()).size();
@@ -435,7 +437,7 @@ public class ValidationService {
         // Server-side snapshot: current class mastery, status, and attempt count in this class
         Optional<StudentTopicMastery> masteryOpt = studentTopicMasteryRepository.findByStudentIdAndClassroomIdAndTopicId(studentId, classId, topicId);
         if (masteryOpt.isEmpty()) {
-            masteryOpt = studentTopicMasteryRepository.findByStudentIdAndTopicId(studentId, topicId);
+            masteryOpt = studentTopicMasteryRepository.findByStudentIdAndClassroomIsNullAndTopicId(studentId, topicId);
         }
         Double systemMastery = masteryOpt.map(StudentTopicMastery::getMasteryPercent).orElse(0.0);
         MasteryStatus systemStatus = masteryOpt.map(StudentTopicMastery::getStatus).orElse(MasteryStatus.INSUFFICIENT_DATA);
@@ -448,7 +450,7 @@ public class ValidationService {
 
         GapValidationLabel label = gapValidationLabelRepository.findByStudentIdAndClassroomIdAndTopicIdAndSource(
                 studentId, classId, topicId, ValidationSource.TEACHER
-        ).orElseGet(() -> gapValidationLabelRepository.findByStudentIdAndTopicIdAndSource(
+        ).orElseGet(() -> gapValidationLabelRepository.findByStudentIdAndClassroomIsNullAndTopicIdAndSource(
                 studentId, topicId, ValidationSource.TEACHER
         ).orElseGet(() -> new GapValidationLabel(
                 student, topic, request.getLabel(), ValidationSource.TEACHER, teacher, now
@@ -1132,7 +1134,7 @@ public class ValidationService {
                 return classMastery.get().getStatus();
             }
         }
-        return studentTopicMasteryRepository.findByStudentIdAndTopicId(l.getStudent().getId(), l.getTopic().getId())
+        return studentTopicMasteryRepository.findByStudentIdAndClassroomIsNullAndTopicId(l.getStudent().getId(), l.getTopic().getId())
                 .map(StudentTopicMastery::getStatus)
                 .orElse(MasteryStatus.INSUFFICIENT_DATA);
     }
@@ -1151,7 +1153,7 @@ public class ValidationService {
                 return classMastery.get().getMasteryPercent();
             }
         }
-        return studentTopicMasteryRepository.findByStudentIdAndTopicId(l.getStudent().getId(), l.getTopic().getId())
+        return studentTopicMasteryRepository.findByStudentIdAndClassroomIsNullAndTopicId(l.getStudent().getId(), l.getTopic().getId())
                 .map(StudentTopicMastery::getMasteryPercent)
                 .orElse(0.0);
     }

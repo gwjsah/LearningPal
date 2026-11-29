@@ -60,6 +60,17 @@ public class StudentAssessmentController {
     }
 
     /**
+     * Records an assessment integrity violation (tab switch, fullscreen exit, paste attempt).
+     */
+    @PostMapping("/attempts/{attemptId}/violations")
+    public ResponseEntity<ViolationSummaryDto> recordViolation(
+            @PathVariable Long attemptId,
+            @Valid @RequestBody RecordViolationRequest request,
+            Principal principal) {
+        return ResponseEntity.ok(studentAssessmentService.recordViolation(attemptId, request, principal.getName()));
+    }
+
+    /**
      * Submits an attempt and triggers atomic auto-grading.
      */
     @PostMapping("/attempts/{attemptId}/submit")

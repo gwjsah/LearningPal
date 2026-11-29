@@ -256,6 +256,12 @@ public class AiGenerationWorkerService {
             }
 
             long durationMs = System.currentTimeMillis() - startTime;
+            // WHY: Re-check live DB status & cooperative cancel flag so concurrent cancellation is never overwritten by COMPLETED.
+            AiGenerationJob liveJob = jobRepository.findById(jobId).orElse(job);
+            if (cancelledJobIds.contains(jobId) || liveJob.getStatus() == AiJobStatus.CANCELLED || Thread.currentThread().isInterrupted()) {
+                log.info("AI generation job {} was cancelled prior to final save; preserving CANCELLED state.", jobId);
+                return;
+            }
             if (job.getStatus() == AiJobStatus.RUNNING) {
                 job.setDroppedCount(totalDropped);
                 if (draftsCreated > 0) {

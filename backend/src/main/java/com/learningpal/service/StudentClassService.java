@@ -92,7 +92,10 @@ public class StudentClassService {
             throw new BadRequestException("That code isn't valid or the class isn't accepting students");
         }
 
-        // 3. Idempotent check: student is already in this specific class
+        // 3. Serialize per-student class join checks before checking active-subject uniqueness
+        userRepository.findByIdForUpdate(student.getId());
+
+        // Idempotent check: student is already in this specific class
         Optional<Enrollment> existingInThisClass = enrollmentRepository.findByStudentAndClassEntity(student, classEntity);
         if (existingInThisClass.isPresent()) {
             return buildClassSummary(student, existingInThisClass.get());

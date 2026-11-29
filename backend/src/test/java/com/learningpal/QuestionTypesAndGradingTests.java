@@ -512,4 +512,21 @@ public class QuestionTypesAndGradingTests {
         choiceRepository.save(new Choice(q, "B", "Wrong", false));
         return q;
     }
+
+    @Test
+    @DisplayName("SEC3-009: EnumerationNormalizer preserves C operators (*, &, %, #, --) and normalizes Unicode minus")
+    void testSec3EnumerationPreservesCOperatorsAndUnicodeMinus() {
+        assertEquals("*ptr", EnumerationNormalizer.normalize(" *ptr "));
+        assertFalse(EnumerationNormalizer.matchesAny("ptr", List.of("*ptr")));
+        assertEquals("&x", EnumerationNormalizer.normalize(" &x "));
+        assertFalse(EnumerationNormalizer.matchesAny("x", List.of("&x")));
+        assertEquals("%d", EnumerationNormalizer.normalize(" \"%d\" "));
+        assertFalse(EnumerationNormalizer.matchesAny("d", List.of("%d")));
+        assertEquals("#include", EnumerationNormalizer.normalize("#include"));
+        assertFalse(EnumerationNormalizer.matchesAny("include", List.of("#include")));
+        assertEquals("i--", EnumerationNormalizer.normalize("i--;"));
+        assertEquals("-3", EnumerationNormalizer.normalize("\u20133"));
+        assertEquals("-3", EnumerationNormalizer.normalize("\u22123"));
+        assertEquals("50%", EnumerationNormalizer.normalize(" 50% "));
+    }
 }

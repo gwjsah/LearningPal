@@ -113,13 +113,10 @@ public class GradingService {
                 double autoScore = 0.0;
 
                 if (selectedChoiceId != null) {
+                    // Return identical 400 message for missing vs foreign choiceId to prevent enumeration
                     selectedChoice = choiceRepository.findById(selectedChoiceId)
-                            .orElseThrow(() -> new BadRequestException("Choice not found: " + selectedChoiceId));
-
-                    // Validate that choice belongs to this question
-                    if (!selectedChoice.getQuestion().getId().equals(question.getId())) {
-                        throw new BadRequestException("Choice ID " + selectedChoiceId + " does not belong to Question ID " + question.getId());
-                    }
+                            .filter(c -> c.getQuestion().getId().equals(question.getId()))
+                            .orElseThrow(() -> new BadRequestException("Choice ID " + selectedChoiceId + " does not belong to Question ID " + question.getId()));
 
                     if (selectedChoice.isCorrect()) {
                         autoScore = questionPoints;

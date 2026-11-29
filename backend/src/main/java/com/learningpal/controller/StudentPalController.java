@@ -26,7 +26,7 @@ public class StudentPalController {
     @PatchMapping
     public ResponseEntity<UserDto> updatePal(
             Authentication authentication,
-            @RequestBody PalUpdateRequest request) {
+            @jakarta.validation.Valid @RequestBody PalUpdateRequest request) {
         UserDto updated = authService.updateStudentPal(authentication.getName(), request);
         return ResponseEntity.ok(updated);
     }

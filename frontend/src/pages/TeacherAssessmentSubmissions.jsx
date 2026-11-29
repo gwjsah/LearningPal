@@ -11,6 +11,9 @@ import {
   BarChart3,
   CircleDashed,
   PenLine,
+  ShieldAlert,
+  ShieldCheck,
+  Lock,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { teacherService } from '../services/teacherService';
@@ -112,7 +115,9 @@ export default function TeacherAssessmentSubmissions() {
 
   const filteredSubmissions = useMemo(() => {
     let list = submissions;
-    if (statusFilter !== 'ALL') {
+    if (statusFilter === 'FLAGGED') {
+      list = list.filter((row) => row.flagged);
+    } else if (statusFilter !== 'ALL') {
       list = list.filter((row) => row.status === statusFilter);
     }
     if (searchQuery.trim()) {
@@ -228,6 +233,7 @@ export default function TeacherAssessmentSubmissions() {
                 { id: 'GRADED', label: `Graded (${data.gradedCount})` },
                 { id: 'IN_PROGRESS', label: `In Progress (${data.inProgressCount})` },
                 { id: 'NOT_STARTED', label: `Not Started (${data.notStartedCount})` },
+                ...(data.flaggedCount > 0 ? [{ id: 'FLAGGED', label: `Flagged (${data.flaggedCount})` }] : []),
               ].map((pill) => (
                 <button
                   key={pill.id}
@@ -331,6 +337,38 @@ export default function TeacherAssessmentSubmissions() {
                               <span className="text-[10px] font-mono text-blue-700 dark:text-blue-300">
                                 {row.ungradedEssayCount} essay{row.ungradedEssayCount === 1 ? '' : 's'} pending
                               </span>
+                            )}
+                            {row.attemptId && (row.flagged || (row.tabSwitchCount || 0) + (row.fullscreenExitCount || 0) > 0 || row.timedOut || data.strictMode) && (
+                              <div className="flex flex-wrap items-center justify-center gap-1">
+                                {row.flagged ? (
+                                  <span
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-redpen-soft text-redpen-dark border border-redpen/50 dark:bg-red-950/60 dark:text-red-300 dark:border-red-700"
+                                    title={`Tab switches: ${row.tabSwitchCount || 0}, Fullscreen exits: ${row.fullscreenExitCount || 0}, Paste attempts: ${row.pasteAttemptCount || 0}`}
+                                  >
+                                    <ShieldAlert className="w-2.5 h-2.5" aria-hidden="true" />
+                                    Flagged ({(row.tabSwitchCount || 0) + (row.fullscreenExitCount || 0)})
+                                  </span>
+                                ) : (row.tabSwitchCount || 0) + (row.fullscreenExitCount || 0) > 0 ? (
+                                  <span
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-highlighter-yellowSoft text-amber-900 border border-amber-400 dark:bg-amber-950/50 dark:text-amber-200 dark:border-amber-700"
+                                    title={`Tab switches: ${row.tabSwitchCount || 0}, Fullscreen exits: ${row.fullscreenExitCount || 0}, Paste attempts: ${row.pasteAttemptCount || 0}`}
+                                  >
+                                    <ShieldAlert className="w-2.5 h-2.5" aria-hidden="true" />
+                                    {(row.tabSwitchCount || 0) + (row.fullscreenExitCount || 0)} warning{(row.tabSwitchCount || 0) + (row.fullscreenExitCount || 0) === 1 ? '' : 's'}
+                                  </span>
+                                ) : data.strictMode ? (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-50 text-emerald-800 border border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800">
+                                    <ShieldCheck className="w-2.5 h-2.5" aria-hidden="true" />
+                                    Clean
+                                  </span>
+                                ) : null}
+                                {row.timedOut && (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-ink/10 text-ink border border-ink/25 dark:bg-chalkboard-surface dark:text-chalkboard-chalk dark:border-chalkboard-borderSubtle">
+                                    <Clock className="w-2.5 h-2.5" aria-hidden="true" />
+                                    Timed Out
+                                  </span>
+                                )}
+                              </div>
                             )}
                           </div>
                         </NotebookTableCell>
@@ -447,6 +485,12 @@ export default function TeacherAssessmentSubmissions() {
               {data.timeLimitMinutes && (
                 <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono border border-ink/20 dark:border-chalkboard-borderSubtle bg-paper-card dark:bg-chalkboard-card text-ink-muted dark:text-chalkboard-muted">
                   {data.timeLimitMinutes} min limit
+                </span>
+              )}
+              {data.strictMode && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold border border-amber-400 bg-highlighter-yellowSoft text-amber-950 dark:bg-amber-950/60 dark:text-amber-200 dark:border-amber-700">
+                  <Lock className="w-3 h-3" aria-hidden="true" />
+                  Strict Mode
                 </span>
               )}
             </div>

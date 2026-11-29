@@ -61,6 +61,15 @@ public class SuperAdminService {
             throw new BadRequestException("Admin password must be at least 8 characters and include at least one letter and one number");
         }
 
+        String trimmedName = request.name() != null ? request.name().trim() : "";
+        if (trimmedName.isEmpty() || trimmedName.length() > 150 || trimmedName.chars().anyMatch(Character::isISOControl)) {
+            throw new BadRequestException("Institution name must be 1 to 150 non-control characters");
+        }
+        String trimmedAdminName = request.adminFullName() != null ? request.adminFullName().trim() : "";
+        if (trimmedAdminName.isEmpty() || trimmedAdminName.length() > 120 || trimmedAdminName.chars().anyMatch(Character::isISOControl)) {
+            throw new BadRequestException("Admin full name must be 1 to 120 non-control characters");
+        }
+
         String code = request.code();
         if (code == null || code.isBlank()) {
             // Generate readable unique code
@@ -70,6 +79,9 @@ public class SuperAdminService {
             }
         } else {
             code = code.trim().toUpperCase(Locale.ROOT);
+            if (code.length() > 64) {
+                throw new BadRequestException("Institution code must be 64 characters or fewer");
+            }
             if (institutionRepository.existsByCode(code)) {
                 throw new ConflictException("Institution code already exists: " + code);
             }
@@ -80,11 +92,11 @@ public class SuperAdminService {
             throw new DuplicateEmailException("An account with this email already exists: " + normalizedEmail);
         }
 
-        Institution institution = new Institution(request.name().trim(), code, InstitutionStatus.ACTIVE);
+        Institution institution = new Institution(trimmedName, code, InstitutionStatus.ACTIVE);
         Institution savedInstitution = institutionRepository.save(institution);
 
         User admin = new User(
-                request.adminFullName().trim(),
+                trimmedAdminName,
                 normalizedEmail,
                 passwordEncoder.encode(request.adminPassword()),
                 Role.ADMIN,
@@ -137,18 +149,27 @@ public class SuperAdminService {
         if (target.getRole() == Role.SUPER_ADMIN) {
             throw new BadRequestException("Cannot deactivate a platform super administrator");
         }
+        if (target.getStatus() != UserStatus.ACTIVE) {
+            throw new BadRequestException("Only active users can be deactivated");
+        }
         target.setStatus(UserStatus.DEACTIVATED);
         userRepository.save(target);
         return new MessageResponse("User " + target.getFullName() + " deactivated successfully");
     }
 
     /**
-     * Reactivates a user account across any institution.
+     * Reactivates a deactivated user account across any institution (refuses PENDING, REJECTED, or SUPER_ADMIN).
      */
     @Transactional
     public MessageResponse reactivateUser(Long targetUserId) {
         User target = userRepository.findById(targetUserId)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found: " + targetUserId));
+        if (target.getRole() == Role.SUPER_ADMIN) {
+            throw new BadRequestException("Cannot modify a platform super administrator");
+        }
+        if (target.getStatus() != UserStatus.DEACTIVATED) {
+            throw new BadRequestException("Only deactivated users can be reactivated");
+        }
         target.setStatus(UserStatus.ACTIVE);
         userRepository.save(target);
         return new MessageResponse("User " + target.getFullName() + " reactivated successfully");
