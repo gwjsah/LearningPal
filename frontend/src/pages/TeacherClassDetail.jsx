@@ -217,15 +217,59 @@ export default function TeacherClassDetail() {
     }
   };
 
+  const toLocalDateTimeInput = (isoString) => {
+    if (!isoString) return '';
+    const d = new Date(isoString);
+    if (Number.isNaN(d.getTime())) return '';
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  };
+
   // Assessment Schedule Modal Handlers
   const handleOpenScheduleModal = (asm) => {
     setEditingAssessment(asm);
     setScheduleForm({
-      availableFrom: asm.availableFrom ? asm.availableFrom.substring(0, 16) : '',
-      availableUntil: asm.availableUntil ? asm.availableUntil.substring(0, 16) : '',
+      availableFrom: toLocalDateTimeInput(asm.availableFrom),
+      availableUntil: toLocalDateTimeInput(asm.availableUntil),
       allowRetakes: asm.allowRetakes ?? true,
     });
     setActionError('');
+  };
+
+  const handleToggleAssessmentLock = async (asm) => {
+    const isCurrentlyLocked = Boolean(asm.locked) || asm.status === 'LOCKED';
+    setActionLoading(true);
+    setActionError('');
+    try {
+      const clearFutureStart =
+        isCurrentlyLocked &&
+        asm.availableFrom &&
+        new Date(asm.availableFrom).getTime() > Date.now();
+      const payload = {
+        availableFrom: clearFutureStart ? null : asm.availableFrom || null,
+        availableUntil: asm.availableUntil || null,
+        allowRetakes: asm.allowRetakes ?? true,
+        locked: !isCurrentlyLocked,
+      };
+      const updated = await teacherService.updateClassAssessmentSetting(
+        id,
+        asm.assessmentId,
+        payload
+      );
+      setAssessments((prev) =>
+        prev.map((a) => (a.assessmentId === updated.assessmentId ? updated : a))
+      );
+      setSuccessBanner(
+        updated.locked
+          ? `"${asm.title}" is now locked for this class.`
+          : `"${asm.title}" is now open for this class.`
+      );
+      setTimeout(() => setSuccessBanner(''), 3000);
+    } catch (err) {
+      setActionError(err.message || 'Failed to toggle assessment lock.');
+    } finally {
+      setActionLoading(false);
+    }
   };
 
   const handleSaveSchedule = async (e) => {
@@ -242,6 +286,7 @@ export default function TeacherClassDetail() {
           ? new Date(scheduleForm.availableUntil).toISOString()
           : null,
         allowRetakes: scheduleForm.allowRetakes,
+        locked: false,
       };
       const updated = await teacherService.updateClassAssessmentSetting(
         id,
@@ -639,6 +684,8 @@ export default function TeacherClassDetail() {
                 assessments={assessments}
                 onOpenScheduleModal={handleOpenScheduleModal}
                 onOpenUnlockModal={handleOpenUnlockModal}
+                onToggleLock={handleToggleAssessmentLock}
+                actionLoading={actionLoading}
               />
             </NotebookTabPanel>
 

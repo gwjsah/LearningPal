@@ -115,6 +115,10 @@ public class TeacherAiService {
             Long fileId,
             CreateAiJobRequest request) {
 
+        // WHY: Enforce teacher role and subject ownership before revealing server AI configuration (503).
+        User teacher = getActiveTeacher(teacherEmail);
+        Subject subject = tenantAccess.requireOwnedSubject(teacher, subjectId, subjectRepository);
+
         if (!aiConfig.isEnabled()) {
             throw new ServiceUnavailableException("AI question drafting is currently disabled in server configuration.");
         }
@@ -123,14 +127,9 @@ public class TeacherAiService {
             throw new ServiceUnavailableException("AI question drafting is unavailable: Gemini API key is not configured.");
         }
 
-        User teacher = getActiveTeacher(teacherEmail);
-        Subject subject = tenantAccess.requireOwnedSubject(teacher, subjectId, subjectRepository);
-
         Topic topic = topicRepository.findById(request.topicId())
-                .orElseThrow(() -> new BadRequestException("Topic not found: " + request.topicId()));
-        if (!topic.getSubject().getId().equals(subject.getId())) {
-            throw new BadRequestException("Topic does not belong to this subject");
-        }
+                .filter(t -> t.getSubject().getId().equals(subject.getId()))
+                .orElseThrow(() -> new BadRequestException("Topic does not belong to this subject"));
 
         ResourceFile resourceFile = teacherFileService.requireOwnedResourceFile(teacher, fileId);
         if (!resourceFile.getResource().getSubject().getId().equals(subject.getId())) {
@@ -293,8 +292,8 @@ public class TeacherAiService {
                     throw new BadRequestException("Explanation is required for enumeration drafts.");
                 }
                 double pts = request.points() != null ? request.points() : draft.getPoints();
-                if (pts <= 0) {
-                    throw new BadRequestException("Points must be positive.");
+                if (!Double.isFinite(pts) || pts <= 0 || pts > 100) {
+                    throw new BadRequestException("Points must be between 0 and 100.");
                 }
                 try {
                     draft.setAcceptedAnswersJson(objectMapper.writeValueAsString(cleaned));
@@ -319,8 +318,8 @@ public class TeacherAiService {
                     if (desc.length() > 500) {
                         throw new BadRequestException("Rubric criterion description cannot exceed 500 characters.");
                     }
-                    if (c.maxPoints() == null || c.maxPoints() <= 0) {
-                        throw new BadRequestException("Rubric criterion maxPoints must be a positive integer.");
+                    if (c.maxPoints() == null || c.maxPoints() <= 0 || c.maxPoints() > 100) {
+                        throw new BadRequestException("Rubric criterion maxPoints must be an integer between 1 and 100.");
                     }
                     totalPoints += c.maxPoints();
                     cleaned.add(new EssayRubricCriterionDto(null, c.name().trim(), desc, c.maxPoints(), cleaned.size()));
@@ -339,6 +338,9 @@ public class TeacherAiService {
                 if (choices == null || choices.size() != 4 || choices.stream().anyMatch(c -> c == null || c.isBlank())) {
                     throw new BadRequestException("Exactly 4 non-blank choices are required.");
                 }
+                if (choices.stream().anyMatch(c -> c.trim().length() > 300)) {
+                    throw new BadRequestException("Each choice must be 300 characters or fewer.");
+                }
                 if (request.correctIndex() == null || request.correctIndex() < 0 || request.correctIndex() > 3) {
                     throw new BadRequestException("Correct index must be between 0 and 3.");
                 }
@@ -351,7 +353,10 @@ public class TeacherAiService {
                 draft.setChoiceD(choices.get(3).trim());
                 draft.setCorrectIndex(request.correctIndex());
                 draft.setExplanation(request.explanation().trim());
-                if (request.points() != null && request.points() > 0) {
+                if (request.points() != null) {
+                    if (!Double.isFinite(request.points()) || request.points() <= 0 || request.points() > 100) {
+                        throw new BadRequestException("Points must be between 0 and 100.");
+                    }
                     draft.setPoints(request.points());
                 }
             }

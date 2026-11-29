@@ -166,6 +166,15 @@ public class TeacherClassService {
         ClassEntity newClass = new ClassEntity(institution, subject, teacher, trimmedName, joinCode);
         ClassEntity saved = classEntityRepository.save(newClass);
 
+        // WHY: Teacher-owned subjects may already have PUBLISHED exams locked in existing sections; initialize new sections locked too.
+        if (subject.getOwner() != null) {
+            for (Assessment assessment : assessmentRepository.findBySubjectAndStatus(subject, AssessmentStatus.PUBLISHED)) {
+                classAssessmentSettingRepository.save(
+                        new ClassAssessmentSetting(saved, assessment, null, null, !assessment.isStrictMode(), true)
+                );
+            }
+        }
+
         return TeacherClassDto.fromEntity(saved, 0);
     }
 
@@ -567,11 +576,12 @@ public class TeacherClassService {
             Instant availableFrom = hasCustom ? setting.getAvailableFrom() : a.getAvailableFrom();
             Instant availableUntil = hasCustom ? setting.getAvailableUntil() : a.getAvailableUntil();
             boolean allowRetakes = hasCustom ? setting.isAllowRetakes() : true;
+            boolean locked = hasCustom && setting.isLocked();
             int totalQuestions = (int) assessmentQuestionRepository.countByAssessmentId(a.getId());
             int attemptCount = attemptCountByAssessment.getOrDefault(a.getId(), 0);
             int submittedStudentCount = submittedStudentsByAssessment.getOrDefault(a.getId(), Set.of()).size();
             int ungradedCount = ungradedByAssessment.getOrDefault(a.getId(), 0);
-            String status = resolveClassAssessmentStatus(a, availableFrom, availableUntil, now);
+            String status = resolveClassAssessmentStatus(a, availableFrom, availableUntil, locked, now);
 
             result.add(new TeacherClassAssessmentDto(
                     a.getId(),
@@ -587,7 +597,8 @@ public class TeacherClassService {
                     totalQuestions,
                     attemptCount,
                     enrolledCount,
-                    submittedStudentCount
+                    submittedStudentCount,
+                    locked
             ));
         }
         return result;
@@ -606,11 +617,8 @@ public class TeacherClassService {
 
         Assessment assessment = assessmentRepository.findById(assessmentId)
                 .filter(a -> a.getStatus() == AssessmentStatus.PUBLISHED)
-                .orElseThrow(() -> new ResourceNotFoundException("Assessment not found: " + assessmentId));
-
-        if (!assessment.getSubject().getId().equals(cls.getSubject().getId())) {
-            throw new ResourceNotFoundException("Assessment does not belong to this class subject: " + assessmentId);
-        }
+                .filter(a -> a.getSubject().getId().equals(cls.getSubject().getId()))
+                .orElseThrow(() -> new ResourceNotFoundException("Resource not found"));
 
         List<AssessmentQuestion> assessmentQuestions =
                 assessmentQuestionRepository.findByAssessmentIdOrderByPositionAsc(assessment.getId());
@@ -631,7 +639,8 @@ public class TeacherClassService {
                 .orElse(null);
         Instant availableFrom = setting != null ? setting.getAvailableFrom() : assessment.getAvailableFrom();
         Instant availableUntil = setting != null ? setting.getAvailableUntil() : assessment.getAvailableUntil();
-        String assessmentStatus = resolveClassAssessmentStatus(assessment, availableFrom, availableUntil, Instant.now());
+        boolean locked = setting != null && setting.isLocked();
+        String assessmentStatus = resolveClassAssessmentStatus(assessment, availableFrom, availableUntil, locked, Instant.now());
 
         List<User> enrolledStudents = enrollmentRepository.findByClassEntityOrderByEnrolledAtDesc(cls).stream()
                 .map(Enrollment::getStudent)
@@ -650,6 +659,7 @@ public class TeacherClassService {
         int gradedCount = 0;
         int inProgressCount = 0;
         int notStartedCount = 0;
+        int flaggedCount = 0;
         List<Double> submittedPercentages = new ArrayList<>();
 
         for (User student : enrolledStudents) {
@@ -672,9 +682,18 @@ public class TeacherClassService {
                         null,
                         totalPoints,
                         null,
-                        0
+                        0,
+                        0,
+                        0,
+                        0,
+                        false,
+                        false
                 ));
                 continue;
+            }
+
+            if (targetAttempt.isFlagged()) {
+                flaggedCount++;
             }
 
             if (targetAttempt.getStatus() != AttemptStatus.SUBMITTED) {
@@ -693,7 +712,12 @@ public class TeacherClassService {
                         null,
                         totalPoints,
                         null,
-                        0
+                        0,
+                        targetAttempt.getTabSwitchCount(),
+                        targetAttempt.getFullscreenExitCount(),
+                        targetAttempt.getPasteAttemptCount(),
+                        targetAttempt.isFlagged(),
+                        targetAttempt.isTimedOut()
                 ));
                 continue;
             }
@@ -743,7 +767,12 @@ public class TeacherClassService {
                     finalScore,
                     maxScore,
                     percentage,
-                    ungradedEssays
+                    ungradedEssays,
+                    targetAttempt.getTabSwitchCount(),
+                    targetAttempt.getFullscreenExitCount(),
+                    targetAttempt.getPasteAttemptCount(),
+                    targetAttempt.isFlagged(),
+                    targetAttempt.isTimedOut()
             ));
         }
 
@@ -784,6 +813,8 @@ public class TeacherClassService {
                 inProgressCount,
                 notStartedCount,
                 classAverage,
+                assessment.isStrictMode(),
+                flaggedCount,
                 rows
         );
     }
@@ -827,11 +858,8 @@ public class TeacherClassService {
 
         Assessment assessment = assessmentRepository.findById(assessmentId)
                 .filter(a -> a.getStatus() == AssessmentStatus.PUBLISHED)
-                .orElseThrow(() -> new ResourceNotFoundException("Assessment not found: " + assessmentId));
-
-        if (!assessment.getSubject().getId().equals(cls.getSubject().getId())) {
-            throw new ResourceNotFoundException("Assessment does not belong to this class subject: " + assessmentId);
-        }
+                .filter(a -> a.getSubject().getId().equals(cls.getSubject().getId()))
+                .orElseThrow(() -> new ResourceNotFoundException("Resource not found"));
 
         ClassAssessmentSetting setting = classAssessmentSettingRepository
                 .findByClassEntityAndAssessment(cls, assessment)
@@ -841,6 +869,12 @@ public class TeacherClassService {
         setting.setAvailableUntil(request.availableUntil());
         if (request.allowRetakes() != null) {
             setting.setAllowRetakes(request.allowRetakes());
+        }
+        if (request.locked() != null) {
+            setting.setLocked(request.locked());
+        } else {
+            // Saving a schedule window unlocks the class so the configured schedule takes effect
+            setting.setLocked(false);
         }
 
         ClassAssessmentSetting saved = classAssessmentSettingRepository.save(setting);
@@ -857,6 +891,7 @@ public class TeacherClassService {
                 assessment,
                 saved.getAvailableFrom(),
                 saved.getAvailableUntil(),
+                saved.isLocked(),
                 Instant.now());
 
         int enrolledCount = (int) enrollmentRepository.countByClassEntity(cls);
@@ -881,7 +916,8 @@ public class TeacherClassService {
                 totalQuestions,
                 submittedForAssessment.size(),
                 enrolledCount,
-                submittedStudentCount
+                submittedStudentCount,
+                saved.isLocked()
         );
     }
 
@@ -895,9 +931,13 @@ public class TeacherClassService {
             Assessment assessment,
             Instant availableFrom,
             Instant availableUntil,
+            boolean locked,
             Instant now) {
         if (assessment.getStatus() != AssessmentStatus.PUBLISHED) {
             return assessment.getStatus().name();
+        }
+        if (locked) {
+            return "LOCKED";
         }
         if (availableUntil != null && now.isAfter(availableUntil)) {
             return "CLOSED";
@@ -922,17 +962,14 @@ public class TeacherClassService {
 
         Assessment assessment = assessmentRepository.findById(assessmentId)
                 .filter(a -> a.getStatus() == AssessmentStatus.PUBLISHED)
-                .orElseThrow(() -> new ResourceNotFoundException("Assessment not found: " + assessmentId));
-
-        if (!assessment.getSubject().getId().equals(cls.getSubject().getId())) {
-            throw new ResourceNotFoundException("Assessment does not belong to this class subject: " + assessmentId);
-        }
+                .filter(a -> a.getSubject().getId().equals(cls.getSubject().getId()))
+                .orElseThrow(() -> new ResourceNotFoundException("Resource not found"));
 
         User student = userRepository.findById(request.studentId())
-                .orElseThrow(() -> new ResourceNotFoundException("Student not found: " + request.studentId()));
+                .orElseThrow(() -> new ResourceNotFoundException("Resource not found"));
 
         if (!enrollmentRepository.existsByStudentAndClassEntity(student, cls)) {
-            throw new ResourceNotFoundException("Student is not enrolled in this class");
+            throw new ResourceNotFoundException("Resource not found");
         }
 
         AssessmentAccess access = assessmentAccessRepository
@@ -953,10 +990,10 @@ public class TeacherClassService {
         ClassEntity cls = tenantAccess.requireOwnedClass(teacher, classId, classEntityRepository);
 
         User student = userRepository.findById(studentId)
-                .orElseThrow(() -> new ResourceNotFoundException("Student not found: " + studentId));
+                .orElseThrow(() -> new ResourceNotFoundException("Resource not found"));
 
         Enrollment enrollment = enrollmentRepository.findByStudentAndClassEntity(student, cls)
-                .orElseThrow(() -> new ResourceNotFoundException("Student is not enrolled in this class"));
+                .orElseThrow(() -> new ResourceNotFoundException("Resource not found"));
 
         Subject subject = cls.getSubject();
         List<Topic> topics = topicRepository.findBySubjectOrderByDisplayOrderAsc(subject);
@@ -1177,7 +1214,13 @@ public class TeacherClassService {
                 attempt.getSubmittedAt(),
                 answerReviews,
                 ungradedEssayCount > 0,
-                ungradedEssayCount
+                ungradedEssayCount,
+                attempt.getAssessment().isStrictMode(),
+                attempt.getTabSwitchCount(),
+                attempt.getFullscreenExitCount(),
+                attempt.getPasteAttemptCount(),
+                attempt.isFlagged(),
+                attempt.isTimedOut()
         );
     }
 
@@ -1440,18 +1483,15 @@ public class TeacherClassService {
         }
 
         User student = userRepository.findById(studentId)
-                .orElseThrow(() -> new ResourceNotFoundException("Student not found: " + studentId));
+                .orElseThrow(() -> new ResourceNotFoundException("Resource not found"));
 
         if (!enrollmentRepository.existsByStudentAndClassEntity(student, cls)) {
-            throw new ResourceNotFoundException("Student is not enrolled in this class");
+            throw new ResourceNotFoundException("Resource not found");
         }
 
         Topic topic = topicRepository.findById(request.topicId())
-                .orElseThrow(() -> new ResourceNotFoundException("Topic not found: " + request.topicId()));
-
-        if (!topic.getSubject().getId().equals(cls.getSubject().getId())) {
-            throw new BadRequestException("Topic does not belong to this class subject: " + request.topicId());
-        }
+                .filter(t -> t.getSubject().getId().equals(cls.getSubject().getId()))
+                .orElseThrow(() -> new BadRequestException("Topic does not belong to this class subject"));
 
         if (request.note() == null || request.note().trim().isEmpty()) {
             throw new BadRequestException("Intervention note is required");

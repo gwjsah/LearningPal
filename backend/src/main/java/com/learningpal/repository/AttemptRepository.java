@@ -32,5 +32,10 @@ public interface AttemptRepository extends JpaRepository<Attempt, Long> {
             @org.springframework.data.repository.query.Param("classId") Long classId,
             @org.springframework.data.repository.query.Param("status") AttemptStatus status
     );
+
+    @org.springframework.data.jpa.repository.Query(
+            "SELECT COUNT(a) > 0 FROM Attempt a " +
+            "WHERE EXISTS (SELECT 1 FROM AssessmentQuestion aq WHERE aq.assessment = a.assessment AND aq.question = :question)")
+    boolean existsAttemptReferencingQuestion(@org.springframework.data.repository.query.Param("question") com.learningpal.entity.Question question);
 }
 

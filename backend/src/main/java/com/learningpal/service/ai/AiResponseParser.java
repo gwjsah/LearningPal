@@ -173,8 +173,8 @@ public class AiResponseParser {
             if (choiceText.isEmpty()) {
                 return null;
             }
-            if (choiceText.length() > 500) {
-                choiceText = choiceText.substring(0, 500);
+            if (choiceText.length() > 300) {
+                choiceText = choiceText.substring(0, 300);
             }
             choices.add(choiceText);
         }
@@ -236,7 +236,8 @@ public class AiResponseParser {
         double points = 1.0;
         JsonNode pointsNode = node.get("points");
         if (pointsNode != null && !pointsNode.isNull()) {
-            if (!pointsNode.isNumber() || pointsNode.asDouble() <= 0) {
+            if (!pointsNode.isNumber() || !Double.isFinite(pointsNode.asDouble())
+                    || pointsNode.asDouble() <= 0 || pointsNode.asDouble() > 100) {
                 return null;
             }
             points = pointsNode.asDouble();
@@ -301,7 +302,7 @@ public class AiResponseParser {
                 return null;
             }
             int maxPts = maxPtsNode.asInt();
-            if (maxPts <= 0) {
+            if (maxPts <= 0 || maxPts > 100) {
                 return null;
             }
             totalPoints += maxPts;

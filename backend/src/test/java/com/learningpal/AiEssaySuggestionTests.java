@@ -510,4 +510,29 @@ public class AiEssaySuggestionTests {
                 }
                 """.formatted(criterion1.getId(), p1, criterion2.getId(), p2);
     }
+
+    @Test
+    @DisplayName("SEC3-012: Failed AI essay suggestion attempts still count toward per-teacher hourly quota")
+    void testSec3FailedSuggestionCountsTowardHourlyLimit() throws Exception {
+        String token = jwtService.generateToken(teacherA);
+        FakeLlmClient fakeLlm = (FakeLlmClient) llmClient;
+        fakeLlm.setCustomResponse("MALFORMED_NOT_JSON");
+
+        int prevMax = aiConfig.getMaxSuggestionsPerTeacherPerHour();
+        aiConfig.setMaxSuggestionsPerTeacherPerHour(1);
+        try {
+            mockMvc.perform(post("/api/teacher/classes/" + classA.getId() + "/attempts/" + submittedAttempt.getId()
+                            + "/answers/" + essayAnswer.getId() + "/ai-suggest")
+                            .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isServiceUnavailable());
+
+            // Second attempt immediately hits 429 even though first LLM call failed and persisted 0 rows
+            mockMvc.perform(post("/api/teacher/classes/" + classA.getId() + "/attempts/" + submittedAttempt.getId()
+                            + "/answers/" + essayAnswer.getId() + "/ai-suggest")
+                            .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isTooManyRequests());
+        } finally {
+            aiConfig.setMaxSuggestionsPerTeacherPerHour(prevMax);
+        }
+    }
 }

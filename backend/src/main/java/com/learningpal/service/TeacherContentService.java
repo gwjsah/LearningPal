@@ -27,6 +27,7 @@ public class TeacherContentService {
     private final AnswerRepository answerRepository;
     private final AttemptRepository attemptRepository;
     private final ClassEntityRepository classEntityRepository;
+    private final ClassAssessmentSettingRepository classAssessmentSettingRepository;
     private final QuestionAcceptedAnswerRepository acceptedAnswerRepository;
     private final EssayRubricCriterionRepository rubricCriterionRepository;
     private final TenantAccess tenantAccess;
@@ -43,6 +44,7 @@ public class TeacherContentService {
             AnswerRepository answerRepository,
             AttemptRepository attemptRepository,
             ClassEntityRepository classEntityRepository,
+            ClassAssessmentSettingRepository classAssessmentSettingRepository,
             QuestionAcceptedAnswerRepository acceptedAnswerRepository,
             EssayRubricCriterionRepository rubricCriterionRepository,
             TenantAccess tenantAccess
@@ -58,6 +60,7 @@ public class TeacherContentService {
         this.answerRepository = answerRepository;
         this.attemptRepository = attemptRepository;
         this.classEntityRepository = classEntityRepository;
+        this.classAssessmentSettingRepository = classAssessmentSettingRepository;
         this.acceptedAnswerRepository = acceptedAnswerRepository;
         this.rubricCriterionRepository = rubricCriterionRepository;
         this.tenantAccess = tenantAccess;
@@ -453,10 +456,8 @@ public class TeacherContentService {
         Subject subject = tenantAccess.requireOwnedSubject(teacher, subjectId, subjectRepository);
 
         Topic topic = topicRepository.findById(request.topicId())
-                .orElseThrow(() -> new BadRequestException("Topic not found: " + request.topicId()));
-        if (!topic.getSubject().getId().equals(subject.getId())) {
-            throw new BadRequestException("Topic does not belong to this subject");
-        }
+                .filter(t -> t.getSubject().getId().equals(subject.getId()))
+                .orElseThrow(() -> new BadRequestException("Topic does not belong to this subject"));
 
         QuestionType resolvedType = resolveQuestionType(request.type(), QuestionType.MULTIPLE_CHOICE);
         double points = validateAndResolvePoints(
@@ -497,16 +498,15 @@ public class TeacherContentService {
         }
 
         Topic topic = topicRepository.findById(request.topicId())
-                .orElseThrow(() -> new BadRequestException("Topic not found: " + request.topicId()));
-        if (!topic.getSubject().getId().equals(subject.getId())) {
-            throw new BadRequestException("Topic does not belong to this subject");
-        }
+                .filter(t -> t.getSubject().getId().equals(subject.getId()))
+                .orElseThrow(() -> new BadRequestException("Topic does not belong to this subject"));
 
         QuestionType existingType = existing.getType() != null ? existing.getType().canonical() : QuestionType.MULTIPLE_CHOICE;
         QuestionType targetType = resolveQuestionType(request.type(), existingType);
         boolean hasAnswers = answerRepository.existsByQuestion(existing);
+        boolean referencedByAttempts = hasAnswers || attemptRepository.existsAttemptReferencingQuestion(existing);
 
-        if (hasAnswers && targetType != existingType) {
+        if (referencedByAttempts && targetType != existingType) {
             throw new BadRequestException("Cannot change question type after students have answered it");
         }
 
@@ -518,7 +518,7 @@ public class TeacherContentService {
         String trimmedText = request.text().trim();
         String trimmedExplanation = trimOrNull(request.explanation());
 
-        if (!hasAnswers) {
+        if (!referencedByAttempts) {
             // Edit in place
             existing.setType(targetType);
             existing.setTopic(topic);
@@ -677,7 +677,13 @@ public class TeacherContentService {
         } else {
             validateChoices(choices);
         }
-        return requestedPoints != null && requestedPoints > 0 ? requestedPoints : 1.0;
+        if (requestedPoints != null) {
+            if (!Double.isFinite(requestedPoints) || requestedPoints <= 0 || requestedPoints > 100) {
+                throw new BadRequestException("Question points must be between 0 and 100");
+            }
+            return requestedPoints;
+        }
+        return 1.0;
     }
 
     private void validateAcceptedAnswers(List<String> acceptedAnswers) {
@@ -709,8 +715,8 @@ public class TeacherContentService {
             if (c.description() != null && c.description().trim().length() > 500) {
                 throw new BadRequestException("Rubric criterion description must be 500 characters or fewer");
             }
-            if (c.maxPoints() == null || c.maxPoints() <= 0) {
-                throw new BadRequestException("Rubric criterion maxPoints must be a positive integer");
+            if (c.maxPoints() == null || c.maxPoints() <= 0 || c.maxPoints() > 100) {
+                throw new BadRequestException("Rubric criterion maxPoints must be an integer between 1 and 100");
             }
             sum += c.maxPoints();
         }
@@ -873,6 +879,7 @@ public class TeacherContentService {
                 AssessmentStatus.DRAFT, kind, teacher
         );
         assessment.setTimeLimitMinutes(request.timeLimitMinutes());
+        assessment.setStrictMode(Boolean.TRUE.equals(request.strictMode()));
 
         Assessment saved = assessmentRepository.save(assessment);
         setQuizQuestions(saved, subject, request.questionIds());
@@ -893,8 +900,16 @@ public class TeacherContentService {
         }
 
         long attemptCount = attemptRepository.countByAssessment(assessment);
-        if (assessment.getStatus() == AssessmentStatus.PUBLISHED && attemptCount > 0) {
-            throw new BadRequestException("Published quiz has student attempts and its questions cannot be changed. Duplicate as a new draft or archive it.");
+        // WHY: Lock quiz question composition whenever attempts exist (including ARCHIVED quizzes) so ARCHIVE->UPDATE->PUBLISH cannot alter history.
+        boolean questionsLocked = attemptCount > 0;
+        if (questionsLocked) {
+            List<Long> existingQuestionIds = assessmentQuestionRepository.findByAssessmentOrderByPositionAsc(assessment)
+                    .stream()
+                    .map(aq -> aq.getQuestion().getId())
+                    .toList();
+            if (!existingQuestionIds.equals(request.questionIds())) {
+                throw new BadRequestException("Quiz has student attempts and its questions cannot be changed. Duplicate as a new draft instead.");
+            }
         }
 
         String trimmedTitle = request.title().trim();
@@ -908,9 +923,12 @@ public class TeacherContentService {
             assessment.setKind(request.kind());
         }
         assessment.setTimeLimitMinutes(request.timeLimitMinutes());
+        assessment.setStrictMode(Boolean.TRUE.equals(request.strictMode()));
 
         Assessment saved = assessmentRepository.save(assessment);
-        setQuizQuestions(saved, subject, request.questionIds());
+        if (!questionsLocked) {
+            setQuizQuestions(saved, subject, request.questionIds());
+        }
 
         List<QuizQuestionItemDto> questions = assessmentQuestionRepository.findByAssessmentOrderByPositionAsc(saved)
                 .stream().map(QuizQuestionItemDto::fromEntity).toList();
@@ -934,6 +952,16 @@ public class TeacherContentService {
 
         assessment.setStatus(AssessmentStatus.PUBLISHED);
         Assessment saved = assessmentRepository.save(assessment);
+
+        // Lock by default for every class section under this subject until the teacher opens or schedules it
+        List<ClassEntity> subjectClasses = classEntityRepository.findBySubject(subject);
+        for (ClassEntity cls : subjectClasses) {
+            if (classAssessmentSettingRepository.findByClassEntityAndAssessment(cls, saved).isEmpty()) {
+                classAssessmentSettingRepository.save(
+                        new ClassAssessmentSetting(cls, saved, null, null, !saved.isStrictMode(), true)
+                );
+            }
+        }
 
         long attemptCount = attemptRepository.countByAssessment(saved);
         List<QuizQuestionItemDto> questions = assessmentQuestionRepository.findByAssessmentOrderByPositionAsc(saved)
@@ -983,6 +1011,7 @@ public class TeacherContentService {
                 subject, dupTitle, existing.getDescription(), AssessmentStatus.DRAFT, existing.getKind(), teacher
         );
         duplicated.setTimeLimitMinutes(existing.getTimeLimitMinutes());
+        duplicated.setStrictMode(existing.isStrictMode());
         Assessment saved = assessmentRepository.save(duplicated);
 
         List<AssessmentQuestion> existingAqs = assessmentQuestionRepository.findByAssessmentOrderByPositionAsc(existing);
@@ -1041,6 +1070,9 @@ public class TeacherContentService {
         if (questionIds == null || questionIds.isEmpty()) {
             throw new BadRequestException("Quiz must contain at least one question");
         }
+        if (questionIds.stream().anyMatch(Objects::isNull) || new HashSet<>(questionIds).size() != questionIds.size()) {
+            throw new BadRequestException("Quiz question IDs must be non-null and unique");
+        }
 
         List<AssessmentQuestion> existing = assessmentQuestionRepository.findByAssessmentOrderByPositionAsc(assessment);
         assessmentQuestionRepository.deleteAll(existing);
@@ -1049,11 +1081,8 @@ public class TeacherContentService {
         int pos = 1;
         for (Long qId : questionIds) {
             Question q = questionRepository.findById(qId)
-                    .orElseThrow(() -> new BadRequestException("Question not found: " + qId));
-
-            if (!isQuestionInSubject(q, subject)) {
-                throw new BadRequestException("Question " + qId + " does not belong to this subject");
-            }
+                    .filter(candidate -> isQuestionInSubject(candidate, subject))
+                    .orElseThrow(() -> new BadRequestException("Question " + qId + " does not belong to this subject"));
 
             if (q.getStatus() != QuestionStatus.ACTIVE) {
                 throw new BadRequestException("Retired questions cannot be added to quizzes: " + qId);
@@ -1094,10 +1123,8 @@ public class TeacherContentService {
         Topic topic = null;
         if (request.topicId() != null) {
             topic = topicRepository.findById(request.topicId())
-                    .orElseThrow(() -> new BadRequestException("Topic not found: " + request.topicId()));
-            if (!topic.getSubject().getId().equals(subject.getId())) {
-                throw new BadRequestException("Topic does not belong to this subject");
-            }
+                    .filter(t -> t.getSubject().getId().equals(subject.getId()))
+                    .orElseThrow(() -> new BadRequestException("Topic does not belong to this subject"));
         }
 
         Resource resource = new Resource(
@@ -1126,10 +1153,8 @@ public class TeacherContentService {
         Topic topic = null;
         if (request.topicId() != null) {
             topic = topicRepository.findById(request.topicId())
-                    .orElseThrow(() -> new BadRequestException("Topic not found: " + request.topicId()));
-            if (!topic.getSubject().getId().equals(subject.getId())) {
-                throw new BadRequestException("Topic does not belong to this subject");
-            }
+                    .filter(t -> t.getSubject().getId().equals(subject.getId()))
+                    .orElseThrow(() -> new BadRequestException("Topic does not belong to this subject"));
         }
 
         resource.setTitle(trimmedTitle);

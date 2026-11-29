@@ -145,7 +145,7 @@ public class TeacherClassController {
     public ResponseEntity<TeacherClassAssessmentDto> updateClassAssessmentSetting(
             @PathVariable Long id,
             @PathVariable Long assessmentId,
-            @RequestBody UpdateClassAssessmentSettingRequest request,
+            @jakarta.validation.Valid @RequestBody UpdateClassAssessmentSettingRequest request,
             Principal principal) {
         return ResponseEntity.ok(teacherClassService.updateClassAssessmentSetting(principal.getName(), id, assessmentId, request));
     }
@@ -157,7 +157,7 @@ public class TeacherClassController {
     public ResponseEntity<Map<String, String>> unlockStudentAssessment(
             @PathVariable Long id,
             @PathVariable Long assessmentId,
-            @RequestBody UnlockStudentAssessmentRequest request,
+            @jakarta.validation.Valid @RequestBody UnlockStudentAssessmentRequest request,
             Principal principal) {
         teacherClassService.unlockStudentAssessment(principal.getName(), id, assessmentId, request);
         return ResponseEntity.ok(Map.of("message", "Assessment successfully reopened for student"));

@@ -19,6 +19,12 @@ public interface SurveyResponseRepository extends JpaRepository<SurveyResponse, 
 
     List<SurveyResponse> findByUser(User user);
 
+    @Query("SELECT r FROM SurveyResponse r JOIN FETCH r.answers WHERE r.user.institution.id = :institutionId AND r.surveyVersion = :surveyVersion")
+    List<SurveyResponse> findByUserInstitutionIdAndSurveyVersionWithAnswers(
+            @Param("institutionId") Long institutionId,
+            @Param("surveyVersion") String surveyVersion
+    );
+
     @Query("SELECT r FROM SurveyResponse r JOIN FETCH r.answers WHERE r.user.institution.id = :institutionId")
     List<SurveyResponse> findByUserInstitutionIdWithAnswers(@Param("institutionId") Long institutionId);
 

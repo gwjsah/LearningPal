@@ -32,7 +32,7 @@ public class StudentClassController {
      */
     @PostMapping("/join")
     public ResponseEntity<StudentClassSummaryDto> joinClass(
-            @RequestBody JoinClassRequest request,
+            @jakarta.validation.Valid @RequestBody JoinClassRequest request,
             Principal principal) {
         StudentClassSummaryDto summary = studentClassService.joinClass(principal.getName(), request);
         return ResponseEntity.ok(summary);

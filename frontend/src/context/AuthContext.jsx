@@ -5,6 +5,22 @@ import { studentService } from '../services/studentService';
 // shortcut: JWT stored in localStorage for dev convenience; upgrade to HttpOnly SameSite=Strict cookies with reverse proxy for production XSS defense.
 const TOKEN_KEY = 'learningpal_token';
 
+function clearClientSessionArtifacts() {
+  try {
+    sessionStorage.clear();
+    localStorage.removeItem('learningpal_last_path');
+    localStorage.removeItem('learningpal_redirect');
+    localStorage.removeItem('learningpal_user');
+    Object.keys(localStorage).forEach((key) => {
+      if (key.startsWith('lp_attempt_draft_') || key.startsWith('learningpal_pal_ach_')) {
+        localStorage.removeItem(key);
+      }
+    });
+  } catch {
+    // Ignore storage access errors in restricted iframe/browser modes
+  }
+}
+
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
@@ -32,14 +48,7 @@ export function AuthProvider({ children }) {
       } catch (err) {
         console.warn('Session restoration failed or token expired:', err.message);
         localStorage.removeItem(TOKEN_KEY);
-        try {
-          sessionStorage.clear();
-          localStorage.removeItem('learningpal_last_path');
-          localStorage.removeItem('learningpal_redirect');
-          localStorage.removeItem('learningpal_user');
-        } catch {
-          // Ignore storage access errors in restricted iframe/browser modes
-        }
+        clearClientSessionArtifacts();
         if (isMounted) {
           setUser(null);
           setToken(null);
@@ -51,8 +60,22 @@ export function AuthProvider({ children }) {
 
     restoreSession();
 
+    const handleStorageChange = (e) => {
+      if (e.key === TOKEN_KEY || e.key === null) {
+        const nextToken = localStorage.getItem(TOKEN_KEY);
+        if (!nextToken) {
+          setToken(null);
+          setUser(null);
+        } else {
+          setToken(nextToken);
+        }
+      }
+    };
+    window.addEventListener('storage', handleStorageChange);
+
     return () => {
       isMounted = false;
+      window.removeEventListener('storage', handleStorageChange);
     };
   }, []);
 
@@ -123,14 +146,7 @@ export function AuthProvider({ children }) {
    */
   const logout = useCallback(() => {
     localStorage.removeItem(TOKEN_KEY);
-    try {
-      sessionStorage.clear();
-      localStorage.removeItem('learningpal_last_path');
-      localStorage.removeItem('learningpal_redirect');
-      localStorage.removeItem('learningpal_user');
-    } catch {
-      // Ignore storage access errors in restricted iframe/browser modes
-    }
+    clearClientSessionArtifacts();
     setToken(null);
     setUser(null);
   }, []);

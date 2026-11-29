@@ -157,10 +157,8 @@ public class TeacherFileService {
         Topic topic = null;
         if (topicId != null) {
             topic = topicRepository.findById(topicId)
-                    .orElseThrow(() -> new BadRequestException("Topic not found: " + topicId));
-            if (!topic.getSubject().getId().equals(subject.getId())) {
-                throw new BadRequestException("Topic does not belong to the selected subject.");
-            }
+                    .filter(t -> t.getSubject().getId().equals(subject.getId()))
+                    .orElseThrow(() -> new BadRequestException("Topic does not belong to the selected subject."));
         }
 
         // 4. File size check (10 MB limit)
@@ -323,10 +321,8 @@ public class TeacherFileService {
 
         if (request.topicId() != null) {
             Topic topic = topicRepository.findById(request.topicId())
-                    .orElseThrow(() -> new BadRequestException("Topic not found: " + request.topicId()));
-            if (!topic.getSubject().getId().equals(resource.getSubject().getId())) {
-                throw new BadRequestException("Topic does not belong to this subject.");
-            }
+                    .filter(t -> t.getSubject().getId().equals(resource.getSubject().getId()))
+                    .orElseThrow(() -> new BadRequestException("Topic does not belong to this subject."));
             resource.setTopic(topic);
         } else {
             resource.setTopic(null);
@@ -369,13 +365,20 @@ public class TeacherFileService {
         ResourceFile resourceFile = requireOwnedResourceFile(teacher, fileId);
         Resource resource = resourceFile.getResource();
 
-        // 1. Block delete if referenced by any approved AI question
+        // 1. Block delete if any AI generation job referencing this file is actively queued or running
+        List<AiGenerationJob> fileJobs = aiGenerationJobRepository.findBySourceFileOrderByCreatedAtDesc(resourceFile);
+        boolean hasActiveJob = fileJobs.stream()
+                .anyMatch(j -> j.getStatus() == AiJobStatus.QUEUED || j.getStatus() == AiJobStatus.RUNNING);
+        if (hasActiveJob) {
+            throw new ConflictException("Cannot delete file while an AI generation job is active. Cancel the job first.");
+        }
+
+        // 2. Block delete if referenced by any approved AI question
         if (questionRepository.existsBySourceFile(resourceFile)) {
             throw new ConflictException("Cannot delete file because approved AI questions depend on it. You may archive the file instead.");
         }
 
-        // 2. Cleanly cascade delete any unapproved generation jobs and drafts for this source file
-        List<AiGenerationJob> fileJobs = aiGenerationJobRepository.findBySourceFileOrderByCreatedAtDesc(resourceFile);
+        // 3. Cleanly cascade delete any unapproved generation jobs and drafts for this source file
         if (!fileJobs.isEmpty()) {
             aiQuestionDraftRepository.deleteByJobIn(fileJobs);
             aiGenerationJobRepository.deleteBySourceFile(resourceFile);

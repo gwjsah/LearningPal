@@ -45,6 +45,21 @@ public class Attempt {
     @Column(name = "max_score")
     private Double maxScore;
 
+    @Column(name = "tab_switch_count")
+    private Integer tabSwitchCount = 0;
+
+    @Column(name = "fullscreen_exit_count")
+    private Integer fullscreenExitCount = 0;
+
+    @Column(name = "paste_attempt_count")
+    private Integer pasteAttemptCount = 0;
+
+    @Column(name = "flagged")
+    private Boolean flagged = false;
+
+    @Column(name = "timed_out")
+    private Boolean timedOut = false;
+
     public Attempt() {
     }
 
@@ -156,5 +171,49 @@ public class Attempt {
 
     public void setMaxScore(Double maxScore) {
         this.maxScore = maxScore;
+    }
+
+    public int getTabSwitchCount() {
+        return tabSwitchCount != null ? tabSwitchCount : 0;
+    }
+
+    public void setTabSwitchCount(int tabSwitchCount) {
+        this.tabSwitchCount = Math.max(0, tabSwitchCount);
+    }
+
+    public int getFullscreenExitCount() {
+        return fullscreenExitCount != null ? fullscreenExitCount : 0;
+    }
+
+    public void setFullscreenExitCount(int fullscreenExitCount) {
+        this.fullscreenExitCount = Math.max(0, fullscreenExitCount);
+    }
+
+    public int getPasteAttemptCount() {
+        return pasteAttemptCount != null ? pasteAttemptCount : 0;
+    }
+
+    public void setPasteAttemptCount(int pasteAttemptCount) {
+        this.pasteAttemptCount = Math.max(0, pasteAttemptCount);
+    }
+
+    public int getTotalFocusViolations() {
+        return getTabSwitchCount() + getFullscreenExitCount();
+    }
+
+    public boolean isFlagged() {
+        return Boolean.TRUE.equals(flagged);
+    }
+
+    public void setFlagged(boolean flagged) {
+        this.flagged = flagged;
+    }
+
+    public boolean isTimedOut() {
+        return Boolean.TRUE.equals(timedOut);
+    }
+
+    public void setTimedOut(boolean timedOut) {
+        this.timedOut = timedOut;
     }
 }

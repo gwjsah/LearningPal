@@ -52,7 +52,7 @@ public class AdminUserSeeder implements CommandLineRunner {
     @Override
     public void run(String... args) {
         if (!userRepository.existsByRole(Role.ADMIN)) {
-            if (adminPassword == null || adminPassword.isBlank() || adminPassword.length() < 8 || "REPLACE_WITH_STRONG_PASSWORD".equalsIgnoreCase(adminPassword.trim())) {
+            if (JwtService.isPlaceholderSecret(adminPassword) || adminPassword.length() < 8) {
                 log.error("ADMIN SEED SKIPPED: 'app.admin.password' is unset, placeholder, or shorter than 8 characters. Set a secure password via APP_ADMIN_PASSWORD environment variable.");
                 return;
             }

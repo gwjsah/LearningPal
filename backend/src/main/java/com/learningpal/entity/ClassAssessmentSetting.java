@@ -37,15 +37,23 @@ public class ClassAssessmentSetting {
     @Column(name = "allow_retakes", nullable = false)
     private boolean allowRetakes = false;
 
+    @Column(name = "locked")
+    private Boolean locked = false;
+
     public ClassAssessmentSetting() {
     }
 
     public ClassAssessmentSetting(ClassEntity classEntity, Assessment assessment, Instant availableFrom, Instant availableUntil, boolean allowRetakes) {
+        this(classEntity, assessment, availableFrom, availableUntil, allowRetakes, false);
+    }
+
+    public ClassAssessmentSetting(ClassEntity classEntity, Assessment assessment, Instant availableFrom, Instant availableUntil, boolean allowRetakes, boolean locked) {
         this.classEntity = classEntity;
         this.assessment = assessment;
         this.availableFrom = availableFrom;
         this.availableUntil = availableUntil;
         this.allowRetakes = allowRetakes;
+        this.locked = locked;
     }
 
     public Long getId() {
@@ -90,6 +98,14 @@ public class ClassAssessmentSetting {
 
     public void setAllowRetakes(boolean allowRetakes) {
         this.allowRetakes = allowRetakes;
+    }
+
+    public boolean isLocked() {
+        return Boolean.TRUE.equals(locked);
+    }
+
+    public void setLocked(boolean locked) {
+        this.locked = locked;
     }
 }
 

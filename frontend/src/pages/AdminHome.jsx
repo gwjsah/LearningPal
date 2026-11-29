@@ -745,11 +745,11 @@ export default function AdminHome() {
                           </span>
                         </NotebookTableCell>
                         <NotebookTableCell align="right">
-                          {isSelf || isSuper ? (
+                          {isSelf || isSuper || (u.status !== 'ACTIVE' && u.status !== 'DEACTIVATED') ? (
                             <span className="text-xs font-mono text-ink-muted dark:text-chalkboard-muted italic">
                               —
                             </span>
-                          ) : isDeactivated ? (
+                          ) : u.status === 'DEACTIVATED' ? (
                             <Button
                               variant="secondary"
                               size="sm"

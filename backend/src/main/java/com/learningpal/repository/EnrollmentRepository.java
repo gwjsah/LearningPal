@@ -44,8 +44,13 @@ public interface EnrollmentRepository extends JpaRepository<Enrollment, Long> {
     @Query("SELECT COUNT(e) > 0 FROM Enrollment e WHERE e.student = :student AND e.classEntity.subject = :subject AND e.classEntity.status = com.learningpal.entity.ClassStatus.ACTIVE")
     boolean existsActiveEnrollmentByStudentAndSubject(@Param("student") User student, @Param("subject") Subject subject);
 
-    @Query("SELECT e.classEntity FROM Enrollment e WHERE e.student = :student AND e.classEntity.subject = :subject AND e.classEntity.status = com.learningpal.entity.ClassStatus.ACTIVE")
-    Optional<ClassEntity> findActiveClassByStudentAndSubject(@Param("student") User student, @Param("subject") Subject subject);
+    @Query("SELECT e.classEntity FROM Enrollment e WHERE e.student = :student AND e.classEntity.subject = :subject AND e.classEntity.status = com.learningpal.entity.ClassStatus.ACTIVE ORDER BY e.enrolledAt DESC")
+    List<ClassEntity> findActiveClassesByStudentAndSubject(@Param("student") User student, @Param("subject") Subject subject);
+
+    default Optional<ClassEntity> findActiveClassByStudentAndSubject(User student, Subject subject) {
+        List<ClassEntity> classes = findActiveClassesByStudentAndSubject(student, subject);
+        return classes.isEmpty() ? Optional.empty() : Optional.of(classes.get(0));
+    }
 
     @Query("SELECT e.classEntity.id FROM Enrollment e WHERE e.student = :student AND e.classEntity.subject = :subject ORDER BY CASE WHEN e.classEntity.status = com.learningpal.entity.ClassStatus.ACTIVE THEN 0 ELSE 1 END, e.enrolledAt DESC")
     List<Long> findClassIdsByStudentAndSubject(@Param("student") User student, @Param("subject") Subject subject);

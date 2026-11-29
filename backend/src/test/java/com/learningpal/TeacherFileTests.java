@@ -88,6 +88,9 @@ public class TeacherFileTests {
     private ResourceFileRepository resourceFileRepository;
 
     @Autowired
+    private AiGenerationJobRepository aiGenerationJobRepository;
+
+    @Autowired
     private TeacherUploadRateLimiter teacherUploadRateLimiter;
 
     @Autowired
@@ -861,5 +864,56 @@ public class TeacherFileTests {
             zos.closeEntry();
             return baos.toByteArray();
         }
+    }
+
+    @Test
+    @DisplayName("SEC3-012: Deleting a file with an active AI job returns 409 Conflict; oversized DOCX stream is blocked")
+    void testSec3DeleteBlockedDuringActiveAiJobAndSpoofedDocxZipBomb() throws Exception {
+        // 1. Delete blocked (409 Conflict) while an AI generation job is RUNNING on the file
+        byte[] pdfBytes = createPdfWithText("Active AI generation file content.");
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "active_job.pdf", DocumentExtractionService.MIME_PDF, pdfBytes);
+
+        String res = mockMvc.perform(multipart("/api/teacher/subjects/" + subjectA1.getId() + "/files")
+                        .file(file)
+                        .param("title", "Busy AI Source")
+                        .header("Authorization", "Bearer " + tokenTeacherA1))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        TeacherFileDto dto = objectMapper.readValue(res, TeacherFileDto.class);
+        ResourceFile rf = resourceFileRepository.findById(dto.id()).orElseThrow();
+
+        AiGenerationJob runningJob = new AiGenerationJob(teacherA1, subjectA1, topicA1, rf, 5, "qwen/qwen3-14b");
+        runningJob.setStatus(AiJobStatus.RUNNING);
+        aiGenerationJobRepository.save(runningJob);
+
+        mockMvc.perform(delete("/api/teacher/files/" + dto.id())
+                        .header("Authorization", "Bearer " + tokenTeacherA1))
+                .andExpect(status().isConflict());
+
+        // 2. Highly compressed DOCX (>50MB uncompressed stream) is caught regardless of ZIP entry headers
+        byte[] zipBombDocx;
+        try (ByteArrayOutputStream baos = new ByteArrayOutputStream();
+             ZipOutputStream zos = new ZipOutputStream(baos)) {
+            zos.putNextEntry(new ZipEntry("[Content_Types].xml"));
+            zos.write("<Types/>".getBytes());
+            zos.closeEntry();
+            zos.putNextEntry(new ZipEntry("word/document.xml"));
+            byte[] spaces = new byte[65536];
+            java.util.Arrays.fill(spaces, (byte) ' ');
+            for (int i = 0; i < 820; i++) { // ~53.7 MB uncompressed, <60 KB compressed
+                zos.write(spaces);
+            }
+            zos.closeEntry();
+            zos.finish();
+            zipBombDocx = baos.toByteArray();
+        }
+        MockMultipartFile bombFile = new MockMultipartFile(
+                "file", "bomb.docx", DocumentExtractionService.MIME_DOCX, zipBombDocx);
+        mockMvc.perform(multipart("/api/teacher/subjects/" + subjectA1.getId() + "/files")
+                        .file(bombFile)
+                        .param("title", "Zip Bomb Docx")
+                        .header("Authorization", "Bearer " + tokenTeacherA1))
+                .andExpect(status().isBadRequest());
     }
 }

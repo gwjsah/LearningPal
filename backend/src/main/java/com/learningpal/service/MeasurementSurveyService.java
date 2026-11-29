@@ -88,9 +88,11 @@ public class MeasurementSurveyService {
             throw new BadRequestException("Surveys are only available for students and teachers.");
         }
 
-        String version = (request.surveyVersion() != null && !request.surveyVersion().isBlank())
-                ? request.surveyVersion()
-                : CURRENT_SURVEY_VERSION;
+        if (request.surveyVersion() != null && !request.surveyVersion().isBlank()
+                && !CURRENT_SURVEY_VERSION.equals(request.surveyVersion().trim())) {
+            throw new BadRequestException("Unsupported survey version: " + request.surveyVersion());
+        }
+        String version = CURRENT_SURVEY_VERSION;
 
         if (surveyResponseRepository.existsByUserAndSurveyVersion(user, version)) {
             throw new BadRequestException("You have already submitted a response for survey version: " + version);
@@ -128,7 +130,8 @@ public class MeasurementSurveyService {
                 .orElseThrow(() -> new ResourceNotFoundException("Admin not found: " + adminEmail));
         Institution institution = tenantAccess.requireCallerInstitution(admin);
 
-        List<SurveyResponse> responses = surveyResponseRepository.findByUserInstitutionIdWithAnswers(institution.getId());
+        List<SurveyResponse> responses = surveyResponseRepository
+                .findByUserInstitutionIdAndSurveyVersionWithAnswers(institution.getId(), CURRENT_SURVEY_VERSION);
 
         List<SurveyResponse> studentResponses = responses.stream().filter(r -> r.getRole() == Role.STUDENT).toList();
         List<SurveyResponse> teacherResponses = responses.stream().filter(r -> r.getRole() == Role.TEACHER).toList();
@@ -207,7 +210,8 @@ public class MeasurementSurveyService {
                 .orElseThrow(() -> new ResourceNotFoundException("Admin not found: " + adminEmail));
         Institution institution = tenantAccess.requireCallerInstitution(admin);
 
-        List<SurveyResponse> responses = surveyResponseRepository.findByUserInstitutionIdWithAnswers(institution.getId());
+        List<SurveyResponse> responses = surveyResponseRepository
+                .findByUserInstitutionIdAndSurveyVersionWithAnswers(institution.getId(), CURRENT_SURVEY_VERSION);
 
         // Sort responses stably by user ID
         List<SurveyResponse> sorted = new ArrayList<>(responses);
