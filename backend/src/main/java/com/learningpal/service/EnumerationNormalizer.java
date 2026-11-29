@@ -22,14 +22,17 @@ public final class EnumerationNormalizer {
             return "";
         }
         String nfkc = Normalizer.normalize(raw, Normalizer.Form.NFKC).trim();
-        String stripped = stripSurroundingPunctuation(nfkc);
+        // WHY: Convert typographic minus/en-dash/em-dash before digits to ASCII '-' so numeric answers (e.g. "–3") match "-3".
+        String normalizedDashes = nfkc.replaceAll("[\\u2212\\u2013\\u2014](?=\\s*(?:\\d|\\.\\d))", "-");
+        String stripped = stripSurroundingPunctuation(normalizedDashes);
         String collapsed = MULTI_WHITESPACE.matcher(stripped.trim()).replaceAll(" ");
         return collapsed.toLowerCase(Locale.ROOT);
     }
 
     /**
      * Strips decorative edge punctuation (quotes, brackets, trailing sentence marks) while
-     * preserving numeric signs (-3, +5), leading decimal points (.5), and trailing percent (50%).
+     * preserving numeric signs (-3, +5), leading decimal points (.5), trailing percent (50%),
+     * and C-programming / math operators (*ptr, &x, %d, #include, i--).
      */
     private static String stripSurroundingPunctuation(String s) {
         int start = 0;
@@ -41,7 +44,7 @@ public final class EnumerationNormalizer {
                 start++;
                 continue;
             }
-            if (isUnicodePunctuation(c)) {
+            if (isDecorativeEdgePunctuation(c)) {
                 boolean isNumericSign = (c == '-' || c == '+') && start + 1 < end
                         && (Character.isDigit(s.charAt(start + 1))
                         || (s.charAt(start + 1) == '.' && start + 2 < end && Character.isDigit(s.charAt(start + 2))));
@@ -60,7 +63,7 @@ public final class EnumerationNormalizer {
                 end--;
                 continue;
             }
-            if (isUnicodePunctuation(c)) {
+            if (isDecorativeEdgePunctuation(c)) {
                 boolean isPercentAfterDigit = c == '%' && end - 2 >= start && Character.isDigit(s.charAt(end - 2));
                 if (!isPercentAfterDigit) {
                     end--;
@@ -73,15 +76,13 @@ public final class EnumerationNormalizer {
         return s.substring(start, end);
     }
 
-    private static boolean isUnicodePunctuation(char c) {
-        return switch (Character.getType(c)) {
-            case Character.CONNECTOR_PUNCTUATION,
-                 Character.DASH_PUNCTUATION,
-                 Character.START_PUNCTUATION,
-                 Character.END_PUNCTUATION,
-                 Character.INITIAL_QUOTE_PUNCTUATION,
-                 Character.FINAL_QUOTE_PUNCTUATION,
-                 Character.OTHER_PUNCTUATION -> true;
+    private static boolean isDecorativeEdgePunctuation(char c) {
+        // Keep programming and mathematical operators intact at token boundaries
+        return switch (c) {
+            case '.', ',', ';', ':', '!', '?',
+                 '"', '\'', '`',
+                 '\u2018', '\u2019', '\u201C', '\u201D',
+                 '(', ')', '[', ']', '{', '}' -> true;
             default -> false;
         };
     }

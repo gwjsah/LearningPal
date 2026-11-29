@@ -59,7 +59,7 @@ public class AuthController {
     @PatchMapping("/profile")
     public ResponseEntity<UserDto> updateProfile(
             Authentication authentication,
-            @RequestBody ProfileUpdateRequest request) {
+            @jakarta.validation.Valid @RequestBody ProfileUpdateRequest request) {
         UserDto updated = authService.updateProfile(authentication.getName(), request);
         return ResponseEntity.ok(updated);
     }

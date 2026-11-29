@@ -1003,4 +1003,36 @@ public class ValidationLabTests {
         assertThat(lower).doesNotContain("\"developing\"");
         assertThat(lower).doesNotContain("\"strength\"");
     }
+
+    @Test
+    @DisplayName("SEC3-007: Re-enrolled student in Class B receives an independent validation label without overwriting Class A")
+    void testSec3CrossClassValidationLabelIsolation() {
+        User teacherB = userRepository.save(new User(
+                "Teacher B Val", "val.teacherb@insta.com", passwordEncoder.encode("Pass123!"),
+                Role.TEACHER, UserStatus.ACTIVE, instA
+        ));
+        classA.setStatus(ClassStatus.ARCHIVED);
+        classEntityRepository.save(classA);
+        ClassEntity classB = classEntityRepository.save(new ClassEntity(instA, subject, teacherB, "Class B Val", "VALB1"));
+        enrollmentRepository.save(new Enrollment(studentA1, classB));
+
+        studentTopicMasteryRepository.save(new StudentTopicMastery(studentA1, classA, topic1, 40.0, MasteryStatus.GAP));
+        studentTopicMasteryRepository.save(new StudentTopicMastery(studentA1, classB, topic1, 85.0, MasteryStatus.STRENGTH));
+
+        validationService.saveValidationLabel(classA.getId(), studentA1.getId(), topic1.getId(),
+                new SaveValidationLabelRequest(ValidationLabel.WEAK, "Class A label"), teacherA.getEmail());
+        validationService.saveValidationLabel(classB.getId(), studentA1.getId(), topic1.getId(),
+                new SaveValidationLabelRequest(ValidationLabel.NOT_WEAK, "Class B label"), teacherB.getEmail());
+
+        GapValidationLabel labelA = gapValidationLabelRepository
+                .findByStudentIdAndClassroomIdAndTopicIdAndSource(studentA1.getId(), classA.getId(), topic1.getId(), ValidationSource.TEACHER)
+                .orElseThrow();
+        GapValidationLabel labelB = gapValidationLabelRepository
+                .findByStudentIdAndClassroomIdAndTopicIdAndSource(studentA1.getId(), classB.getId(), topic1.getId(), ValidationSource.TEACHER)
+                .orElseThrow();
+
+        assertThat(labelA.getLabel()).isEqualTo(ValidationLabel.WEAK);
+        assertThat(labelB.getLabel()).isEqualTo(ValidationLabel.NOT_WEAK);
+        assertThat(labelA.getId()).isNotEqualTo(labelB.getId());
+    }
 }

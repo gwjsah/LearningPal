@@ -115,9 +115,9 @@ export const howItWorksContent = {
   ],
   honestyHighlights: [
     {
-      title: 'Optional Local AI Question Drafting (Off by Default)',
+      title: 'Optional AI Question Drafting & Advisory Essay Suggestions (Off by Default)',
       description:
-        'Teachers can optionally draft multiple-choice questions from uploaded PDF or DOCX files using a local model (off by default). Every draft includes a verbatim evidence quote from the source file and stays in a review queue—nothing AI-drafted ever reaches students without teacher approval, and AI never grades students.',
+        'Teachers can optionally draft multiple-choice, enumeration, and essay questions from uploaded PDF or DOCX files, or request advisory essay rubric score suggestions using a local model or optional Gemini API key (off by default). Every AI draft or suggestion requires explicit teacher review and confirmation—mastery classification stays strictly deterministic and rule-based.',
     },
     {
       title: 'Blind Validation Lab & Honest Evaluation Targets',

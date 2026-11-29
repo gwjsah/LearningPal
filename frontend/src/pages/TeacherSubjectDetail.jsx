@@ -2368,7 +2368,7 @@ export default function TeacherSubjectDetail() {
                               </div>
 
                               <a
-                                href={r.url}
+                                href={typeof r.url === 'string' && /^https?:\/\//i.test(r.url.trim()) ? r.url.trim() : '#'}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="inline-flex items-center gap-1 text-xs text-ink dark:text-chalkboard-chalk font-mono hover:underline break-all"

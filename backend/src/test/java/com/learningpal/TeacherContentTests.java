@@ -563,4 +563,51 @@ public class TeacherContentTests {
         assertFalse(detail.diagnosticTrend().isEmpty());
         assertEquals(90.0, detail.diagnosticTrend().get(0).percent(), 0.01);
     }
+
+    @Test
+    @DisplayName("SEC3-004/008: Attempted archived quiz locks questions, IN_PROGRESS attempt versions edited question, duplicate IDs 400, placeholder JWT rejected")
+    void testSec3ArchiveQuizLockAttemptedQuestionVersioningAndDuplicateIds() {
+        // SEC3-004: Template placeholder JWT secret rejected at construction
+        assertThrows(IllegalStateException.class,
+                () -> new JwtService("CHANGE_ME_GENERATE_WITH_OPENSSL_RAND_BASE64_32", 86400000L));
+
+        TeacherSubjectDto subj = teacherContentService.createSubject(teacherA.getEmail(),
+                new CreateSubjectRequest("Systems Programming " + System.nanoTime(), "Concurrency"));
+        TeacherTopicDto top = teacherContentService.createTopic(teacherA.getEmail(), subj.id(),
+                new CreateTopicRequest("Threads", "POSIX threads"));
+        TeacherQuestionDto q1 = teacherContentService.createQuestion(teacherA.getEmail(), subj.id(),
+                new CreateQuestionRequest(top.id(), "What header defines pthread_create?", "<pthread.h>", DifficultyLevel.EASY, 1.0,
+                        List.of(new ChoiceDto(null, "A", "<pthread.h>", true), new ChoiceDto(null, "B", "<stdio.h>", false))));
+        TeacherQuestionDto q2 = teacherContentService.createQuestion(teacherA.getEmail(), subj.id(),
+                new CreateQuestionRequest(top.id(), "What joins a thread?", "pthread_join waits.", DifficultyLevel.EASY, 1.0,
+                        List.of(new ChoiceDto(null, "A", "pthread_join", true), new ChoiceDto(null, "B", "pthread_exit", false))));
+
+        // Duplicate questionIds rejected cleanly with BadRequestException (400), not 500
+        assertThrows(com.learningpal.exception.BadRequestException.class, () ->
+                teacherContentService.createQuiz(teacherA.getEmail(), subj.id(),
+                        new CreateQuizRequest("Dup Quiz", "Desc", AssessmentKind.QUIZ, 20, List.of(q1.id(), q1.id()))));
+
+        TeacherQuizDto quiz = teacherContentService.createQuiz(teacherA.getEmail(), subj.id(),
+                new CreateQuizRequest("Thread Quiz", "Desc", AssessmentKind.QUIZ, 20, List.of(q1.id())));
+        teacherContentService.publishQuiz(teacherA.getEmail(), subj.id(), quiz.id());
+
+        Assessment quizEntity = assessmentRepository.findById(quiz.id()).orElseThrow();
+        Attempt inProgress = attemptRepository.save(new Attempt(studentA, quizEntity, 1));
+
+        // Updating question referenced by an IN_PROGRESS attempt versions v1 -> v2 cleanly
+        TeacherQuestionDto versioned = teacherContentService.updateQuestion(teacherA.getEmail(), subj.id(), q1.id(),
+                new UpdateQuestionRequest(top.id(), "Which header declares pthread_create?", "<pthread.h>", DifficultyLevel.EASY, 1.0,
+                        List.of(new ChoiceDto(null, "A", "<pthread.h>", true), new ChoiceDto(null, "B", "<stdlib.h>", false))));
+        assertNotEquals(q1.id(), versioned.id());
+        assertEquals(2, versioned.version());
+        assertEquals(QuestionStatus.ACTIVE, versioned.status());
+        assertEquals(QuestionStatus.RETIRED, questionRepository.findById(q1.id()).orElseThrow().getStatus());
+        assertEquals(AttemptStatus.IN_PROGRESS, inProgress.getStatus());
+
+        // Archiving attempted quiz still forbids swapping questions on updateQuiz
+        teacherContentService.archiveQuiz(teacherA.getEmail(), subj.id(), quiz.id());
+        assertThrows(com.learningpal.exception.BadRequestException.class, () ->
+                teacherContentService.updateQuiz(teacherA.getEmail(), subj.id(), quiz.id(),
+                        new UpdateQuizRequest("Thread Quiz Swapped", "Desc", AssessmentKind.QUIZ, 20, List.of(q2.id()))));
+    }
 }

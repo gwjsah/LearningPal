@@ -242,7 +242,7 @@ export const teacherService = {
    * Autocomplete suggestions for subject names.
    */
   getSubjectSuggestions: (query = '') =>
-    apiRequest(`/teacher/subjects/suggestions${query ? `?q=${encodeURIComponent(query)}` : ''}`),
+    apiRequest(`/teacher/subjects/suggest${query ? `?q=${encodeURIComponent(query)}` : ''}`),
 
   /**
    * Creates a new private subject.

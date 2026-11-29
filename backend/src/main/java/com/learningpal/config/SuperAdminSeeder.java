@@ -52,7 +52,7 @@ public class SuperAdminSeeder implements CommandLineRunner {
             return;
         }
 
-        if (superAdminPassword.length() < 8 || "REPLACE_WITH_STRONG_PASSWORD".equalsIgnoreCase(superAdminPassword.trim())) {
+        if (JwtService.isPlaceholderSecret(superAdminPassword) || superAdminPassword.length() < 8) {
             log.warn("SUPER_ADMIN SEED SKIPPED: password is placeholder or shorter than 8 characters.");
             return;
         }

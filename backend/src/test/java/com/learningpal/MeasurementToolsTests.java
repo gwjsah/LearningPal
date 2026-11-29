@@ -403,4 +403,29 @@ public class MeasurementToolsTests {
                         .header("Authorization", "Bearer " + student1Token))
                 .andExpect(status().isForbidden());
     }
+
+    @Test
+    @DisplayName("SEC3-007: Survey rejects arbitrary surveyVersion payloads to prevent single-user ballot stuffing")
+    void testSec3SurveyVersionBallotStuffingBlocked() throws Exception {
+        String forgedPayload = """
+                {
+                  "surveyVersion": "v2",
+                  "answers": {
+                    "results_without_help": 5,
+                    "strengths_and_gaps": 5,
+                    "feedback_next_steps": 5,
+                    "resources_matched": 5,
+                    "navigation_easy": 5,
+                    "pages_clear": 5,
+                    "would_use_quizzes": 5,
+                    "overall_easy": 5
+                  }
+                }
+                """;
+        mockMvc.perform(post("/api/survey")
+                        .header("Authorization", "Bearer " + student1Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(forgedPayload))
+                .andExpect(status().isBadRequest());
+    }
 }

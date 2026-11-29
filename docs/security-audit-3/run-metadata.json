@@ -1,0 +1,30 @@
+{
+  "run_id": "learningpal-audit-3",
+  "repo": "LearningPal",
+  "target": "c:\\Users\\Marion Alfeche\\LearningPal",
+  "source_ref": "bc3e72e659b88b959af9f930c3a5f6029554a25b",
+  "worktree_dirty": false,
+  "profile": "standard",
+  "scope_paths": [
+    "backend/",
+    "frontend/",
+    "docs/",
+    ".env.example"
+  ],
+  "budget": null,
+  "execution_policy": "sandboxed-source-and-local-only",
+  "selected_companions": [
+    "WEB-PROTOCOL-AND-AUTH.md",
+    "DATA-ISOLATION-AND-LIFECYCLE.md",
+    "AI-AND-LLM.md",
+    "CLIENT-SIDE.md",
+    "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md",
+    "SUPPLY-CHAIN-AND-RELEASE.md"
+  ],
+  "prior_runs": [
+    "docs/SECURITY_AUDIT_2.md",
+    "docs/SECURITY_AUDIT_PAL.md"
+  ],
+  "shared_file_owner": "orchestrator",
+  "run_status": "complete"
+}

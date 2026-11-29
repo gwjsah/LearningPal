@@ -1,0 +1,543 @@
+[
+  {
+    "coverage_id": "api-endpoints::admin-lifecycle::admin-and-superadmin::data-isolation-and-lifecycle",
+    "canonical_refs": {
+      "surface": "api-endpoints",
+      "boundary": "admin-lifecycle",
+      "subsystem": "admin-and-superadmin",
+      "attack_class": "data-isolation-and-lifecycle"
+    },
+    "surface": "API Endpoints (/api/admin/**, /api/super/**)",
+    "boundary": "Institution tenant boundary and UserStatus lifecycle transitions",
+    "subsystem": "AdminService & SuperAdminService",
+    "attack_class": "DATA-ISOLATION-AND-LIFECYCLE",
+    "starting_paths": [
+      "backend/src/main/java/com/learningpal/service/AdminService.java",
+      "backend/src/main/java/com/learningpal/service/SuperAdminService.java"
+    ],
+    "ordinary_attack_class_block": "Authorization and state-machine enforcement",
+    "selected_companion_blocks": [
+      "DATA-ISOLATION-AND-LIFECYCLE.md",
+      "WEB-PROTOCOL-AND-AUTH.md"
+    ],
+    "excluded_blocks": [
+      {
+        "block": "AI-AND-LLM.md",
+        "reason": "Admin and SuperAdmin user management does not call LLM providers."
+      }
+    ],
+    "prior_status": "prior_confirmed_changed_source",
+    "attempts": [],
+    "wave": 1,
+    "status": "candidate",
+    "agent_id": "auditor-a",
+    "reviewed_paths": [
+      "backend/src/main/java/com/learningpal/controller/AdminController.java",
+      "backend/src/main/java/com/learningpal/controller/SuperAdminController.java",
+      "backend/src/main/java/com/learningpal/service/AdminService.java",
+      "backend/src/main/java/com/learningpal/service/SuperAdminService.java"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "auditor-a",
+        "reviewed_paths": [
+          "backend/src/main/java/com/learningpal/controller/AdminController.java",
+          "backend/src/main/java/com/learningpal/controller/SuperAdminController.java",
+          "backend/src/main/java/com/learningpal/service/AdminService.java",
+          "backend/src/main/java/com/learningpal/service/SuperAdminService.java"
+        ],
+        "invariant": "SEC2-005 cross-tenant 404 holds on AdminService; reactivateUser/deactivateUser/approveTeacher/rejectTeacher enforce strict UserStatus transitions and SUPER_ADMIN immutability.",
+        "method": "source",
+        "result": "Confirmed SEC3-003: reactivateUser activates PENDING/REJECTED teachers without approval and lacks SUPER_ADMIN guard; approveTeacher/rejectTeacher mutate non-PENDING users.",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [
+      "SEC3-003"
+    ],
+    "unresolved": []
+  },
+  {
+    "coverage_id": "api-endpoints::ai-boundaries::ai-drafting-and-grading::ai-and-llm",
+    "canonical_refs": {
+      "surface": "api-endpoints",
+      "boundary": "ai-boundaries",
+      "subsystem": "ai-drafting-and-grading",
+      "attack_class": "ai-and-llm"
+    },
+    "surface": "API Endpoints (/api/teacher/**/ai/**, /api/teacher/classes/**/answers/*/ai-suggest)",
+    "boundary": "Teacher ownership, prompt delimiters, LLM schema/bounds, and AI rate/timeout isolation",
+    "subsystem": "TeacherAiService, AiGenerationWorkerService, AiGradeSuggestionService & LmStudioClient",
+    "attack_class": "AI-AND-LLM",
+    "starting_paths": [
+      "backend/src/main/java/com/learningpal/service/ai/TeacherAiService.java",
+      "backend/src/main/java/com/learningpal/service/ai/AiGenerationWorkerService.java",
+      "backend/src/main/java/com/learningpal/service/ai/AiGradeSuggestionService.java"
+    ],
+    "ordinary_attack_class_block": "Untrusted LLM input/output and tenant boundary enforcement",
+    "selected_companion_blocks": [
+      "AI-AND-LLM.md",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md"
+    ],
+    "excluded_blocks": [
+      {
+        "block": "CLIENT-SIDE.md",
+        "reason": "Prompt construction, response parsing, and LLM client calls are strictly server-side."
+      }
+    ],
+    "prior_status": "prior_confirmed_changed_source",
+    "attempts": [],
+    "wave": 1,
+    "status": "candidate",
+    "agent_id": "auditor-c",
+    "reviewed_paths": [
+      "backend/src/main/java/com/learningpal/service/ai/AiGenerationWorkerService.java",
+      "backend/src/main/java/com/learningpal/service/ai/AiGradeSuggestionService.java",
+      "backend/src/main/java/com/learningpal/service/ai/AiPromptBuilder.java",
+      "backend/src/main/java/com/learningpal/service/ai/AiResponseParser.java",
+      "backend/src/main/java/com/learningpal/service/ai/LmStudioClient.java",
+      "backend/src/main/java/com/learningpal/service/ai/TeacherAiService.java"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "auditor-c",
+        "reviewed_paths": [
+          "backend/src/main/java/com/learningpal/service/ai/AiGenerationWorkerService.java",
+          "backend/src/main/java/com/learningpal/service/ai/AiGradeSuggestionService.java",
+          "backend/src/main/java/com/learningpal/service/ai/AiPromptBuilder.java",
+          "backend/src/main/java/com/learningpal/service/ai/AiResponseParser.java",
+          "backend/src/main/java/com/learningpal/service/ai/LmStudioClient.java",
+          "backend/src/main/java/com/learningpal/service/ai/TeacherAiService.java"
+        ],
+        "invariant": "Auth/ownership checks precede LLM availability 503; prompt section delimiters are sanitized; parsed drafts/rubrics stay bounded; failed LLM calls do not bypass hourly quota; worker respects cancel before completion.",
+        "method": "source",
+        "result": "Confirmed SEC3-010 and SEC3-012 sub-issues, recorded LEAD-NV-002 for live socket interruption, and rejected auto-grading claim REJECTED-004.",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [
+      "LEAD-NV-002",
+      "REJECTED-004",
+      "SEC3-010",
+      "SEC3-012"
+    ],
+    "unresolved": [
+      "Live LM Studio stalled HTTP socket behavior under Thread.interrupt() requires local stress validation (LEAD-NV-002)."
+    ]
+  },
+  {
+    "coverage_id": "api-endpoints::assessment-lifecycle::assessments-and-grading::data-isolation-and-lifecycle",
+    "canonical_refs": {
+      "surface": "api-endpoints",
+      "boundary": "assessment-lifecycle",
+      "subsystem": "assessments-and-grading",
+      "attack_class": "data-isolation-and-lifecycle"
+    },
+    "surface": "API Endpoints (/api/student/assessments/**, /api/teacher/classes/**/assessments/**, /api/teacher/subjects/**/quizzes/**)",
+    "boundary": "Assessment timing, strictMode proctoring, class-section isolation, quiz mutability, and deterministic grading",
+    "subsystem": "StudentAssessmentService, TeacherClassService, TeacherContentService, GradingService & EnumerationNormalizer",
+    "attack_class": "DATA-ISOLATION-AND-LIFECYCLE",
+    "starting_paths": [
+      "backend/src/main/java/com/learningpal/service/StudentAssessmentService.java",
+      "backend/src/main/java/com/learningpal/service/TeacherClassService.java",
+      "backend/src/main/java/com/learningpal/service/TeacherContentService.java",
+      "backend/src/main/java/com/learningpal/service/EnumerationNormalizer.java"
+    ],
+    "ordinary_attack_class_block": "Assessment state machine, timer enforcement, and deterministic grading integrity",
+    "selected_companion_blocks": [
+      "DATA-ISOLATION-AND-LIFECYCLE.md",
+      "CLIENT-SIDE.md"
+    ],
+    "excluded_blocks": [
+      {
+        "block": "SUPPLY-CHAIN-AND-RELEASE.md",
+        "reason": "Dependency and secret hygiene are covered in the auth-and-config unit."
+      }
+    ],
+    "prior_status": "prior_confirmed_changed_source",
+    "attempts": [],
+    "wave": 1,
+    "status": "candidate",
+    "agent_id": "auditor-b",
+    "reviewed_paths": [
+      "backend/src/main/java/com/learningpal/dto/CreateQuizRequest.java",
+      "backend/src/main/java/com/learningpal/dto/UpdateQuizRequest.java",
+      "backend/src/main/java/com/learningpal/repository/EnrollmentRepository.java",
+      "backend/src/main/java/com/learningpal/service/EnumerationNormalizer.java",
+      "backend/src/main/java/com/learningpal/service/GradingService.java",
+      "backend/src/main/java/com/learningpal/service/StudentAssessmentService.java",
+      "backend/src/main/java/com/learningpal/service/StudentClassService.java",
+      "backend/src/main/java/com/learningpal/service/TeacherClassService.java",
+      "backend/src/main/java/com/learningpal/service/TeacherContentService.java"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "auditor-b",
+        "reviewed_paths": [
+          "backend/src/main/java/com/learningpal/dto/CreateQuizRequest.java",
+          "backend/src/main/java/com/learningpal/dto/UpdateQuizRequest.java",
+          "backend/src/main/java/com/learningpal/repository/EnrollmentRepository.java",
+          "backend/src/main/java/com/learningpal/service/EnumerationNormalizer.java",
+          "backend/src/main/java/com/learningpal/service/GradingService.java",
+          "backend/src/main/java/com/learningpal/service/StudentAssessmentService.java",
+          "backend/src/main/java/com/learningpal/service/StudentClassService.java",
+          "backend/src/main/java/com/learningpal/service/TeacherClassService.java",
+          "backend/src/main/java/com/learningpal/service/TeacherContentService.java"
+        ],
+        "invariant": "Server-side time limits reject expired submissions past network grace; sections isolate attempts and access overrides; attempted archived quizzes remain immutable; C operators are preserved during enumeration normalization.",
+        "method": "source",
+        "result": "Confirmed SEC3-005 (timer/proctor/submit gaps), SEC3-006 (new-class lock & section bleed), SEC3-008 (archive-update-publish mutation & choice overwrite), and SEC3-009 (C operator stripping).",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [
+      "SEC3-005",
+      "SEC3-006",
+      "SEC3-008",
+      "SEC3-009"
+    ],
+    "unresolved": []
+  },
+  {
+    "coverage_id": "api-endpoints::auth-and-secrets::auth-config-and-seeders::web-protocol-and-auth",
+    "canonical_refs": {
+      "surface": "api-endpoints",
+      "boundary": "auth-and-secrets",
+      "subsystem": "auth-config-and-seeders",
+      "attack_class": "web-protocol-and-auth"
+    },
+    "surface": "Authentication, HTTP Security, Seeders & Secret Configuration",
+    "boundary": "Anonymous-to-authenticated JWT boundary and secret configuration templates",
+    "subsystem": "SecurityConfig, JwtService, AuthService, Seeders & .env/properties templates",
+    "attack_class": "WEB-PROTOCOL-AND-AUTH",
+    "starting_paths": [
+      "backend/src/main/java/com/learningpal/config/SecurityConfig.java",
+      "backend/src/main/java/com/learningpal/config/JwtService.java",
+      "backend/src/main/java/com/learningpal/service/AuthService.java",
+      ".env.example"
+    ],
+    "ordinary_attack_class_block": "Authentication, brute-force protection, and secret hygiene",
+    "selected_companion_blocks": [
+      "WEB-PROTOCOL-AND-AUTH.md",
+      "SUPPLY-CHAIN-AND-RELEASE.md",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md"
+    ],
+    "excluded_blocks": [
+      {
+        "block": "AI-AND-LLM.md",
+        "reason": "Covered under the dedicated AI drafting/grading unit."
+      }
+    ],
+    "prior_status": "prior_confirmed_changed_source",
+    "attempts": [],
+    "wave": 1,
+    "status": "candidate",
+    "agent_id": "auditor-a",
+    "reviewed_paths": [
+      ".env.example",
+      "backend/pom.xml",
+      "backend/src/main/java/com/learningpal/config/AdminUserSeeder.java",
+      "backend/src/main/java/com/learningpal/config/DemoDataPopulator.java",
+      "backend/src/main/java/com/learningpal/config/JwtService.java",
+      "backend/src/main/java/com/learningpal/config/SecurityConfig.java",
+      "backend/src/main/java/com/learningpal/config/SuperAdminSeeder.java",
+      "backend/src/main/java/com/learningpal/dto/CreateInstitutionRequest.java",
+      "backend/src/main/java/com/learningpal/dto/PalUpdateRequest.java",
+      "backend/src/main/java/com/learningpal/dto/SignupRequest.java",
+      "backend/src/main/java/com/learningpal/service/AuthService.java",
+      "backend/src/main/resources/application.properties.example"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "auditor-a",
+        "reviewed_paths": [
+          ".env.example",
+          "backend/pom.xml",
+          "backend/src/main/java/com/learningpal/config/AdminUserSeeder.java",
+          "backend/src/main/java/com/learningpal/config/DemoDataPopulator.java",
+          "backend/src/main/java/com/learningpal/config/JwtService.java",
+          "backend/src/main/java/com/learningpal/config/SecurityConfig.java",
+          "backend/src/main/java/com/learningpal/config/SuperAdminSeeder.java",
+          "backend/src/main/java/com/learningpal/dto/CreateInstitutionRequest.java",
+          "backend/src/main/java/com/learningpal/dto/PalUpdateRequest.java",
+          "backend/src/main/java/com/learningpal/dto/SignupRequest.java",
+          "backend/src/main/java/com/learningpal/service/AuthService.java",
+          "backend/src/main/resources/application.properties.example"
+        ],
+        "invariant": "Placeholder secrets/passwords are rejected; no real Gemini key in git history; login map bounded and constant-time; explicit HTTP security headers and URL role matchers.",
+        "method": "source",
+        "result": "Confirmed SEC3-004, SEC3-011, SEC3-012, SEC3-013; rejected leaked Gemini key claim (REJECTED-001) after verifying only dummy fixture string existed in commit 7a8ae13.",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [
+      "REJECTED-001",
+      "SEC3-004",
+      "SEC3-011",
+      "SEC3-012",
+      "SEC3-013"
+    ],
+    "unresolved": []
+  },
+  {
+    "coverage_id": "api-endpoints::file-ingestion::document-extraction::resource-exhaustion-and-availability",
+    "canonical_refs": {
+      "surface": "api-endpoints",
+      "boundary": "file-ingestion",
+      "subsystem": "document-extraction",
+      "attack_class": "resource-exhaustion-and-availability"
+    },
+    "surface": "Teacher File Upload & PDF/DOCX Extraction",
+    "boundary": "Untrusted archive/document parsing and asynchronous extraction worker pool",
+    "subsystem": "TeacherFileService & DocumentExtractionService",
+    "attack_class": "RESOURCE-EXHAUSTION-AND-AVAILABILITY",
+    "starting_paths": [
+      "backend/src/main/java/com/learningpal/service/TeacherFileService.java",
+      "backend/src/main/java/com/learningpal/service/DocumentExtractionService.java"
+    ],
+    "ordinary_attack_class_block": "Zip-bomb protection, path traversal defense, and worker pool sizing",
+    "selected_companion_blocks": [
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md",
+      "DATA-ISOLATION-AND-LIFECYCLE.md"
+    ],
+    "excluded_blocks": [
+      {
+        "block": "AI-AND-LLM.md",
+        "reason": "Downstream AI prompt/chunking is covered under ai-drafting-and-grading."
+      }
+    ],
+    "prior_status": "prior_confirmed_changed_source",
+    "attempts": [],
+    "wave": 1,
+    "status": "candidate",
+    "agent_id": "auditor-c",
+    "reviewed_paths": [
+      "backend/src/main/java/com/learningpal/service/DocumentExtractionService.java",
+      "backend/src/main/java/com/learningpal/service/TeacherFileService.java"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "auditor-c",
+        "reviewed_paths": [
+          "backend/src/main/java/com/learningpal/service/DocumentExtractionService.java",
+          "backend/src/main/java/com/learningpal/service/TeacherFileService.java"
+        ],
+        "invariant": "DOCX inspection counts actual decompressed bytes regardless of ZIP headers; storage keys prevent path traversal; active AI job blocks concurrent file deletion.",
+        "method": "source",
+        "result": "Confirmed DOCX header trust gap & active-job delete race (SEC3-012) plus error oracle (SEC3-010); recorded LEAD-NV-001; rejected path-traversal claim (REJECTED-003).",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [
+      "LEAD-NV-001",
+      "REJECTED-003",
+      "SEC3-010",
+      "SEC3-012"
+    ],
+    "unresolved": [
+      "Concurrent PDF/DOCX extraction contention via CompletableFuture.runAsync requires multi-upload stress profiling (LEAD-NV-001)."
+    ]
+  },
+  {
+    "coverage_id": "api-endpoints::tenant-isolation::student-progress-and-resources::data-isolation-and-lifecycle",
+    "canonical_refs": {
+      "surface": "api-endpoints",
+      "boundary": "tenant-isolation",
+      "subsystem": "student-progress-and-resources",
+      "attack_class": "data-isolation-and-lifecycle"
+    },
+    "surface": "API Endpoints (/api/student/progress**, /api/student/classes/*/progress/**, /api/student/classes/*/resources/**, /api/student/resources/**)",
+    "boundary": "Student enrollment & institution tenant isolation for topics and study resources",
+    "subsystem": "GapAnalysisService, StudentResourceService & JPA Repositories",
+    "attack_class": "DATA-ISOLATION-AND-LIFECYCLE",
+    "starting_paths": [
+      "backend/src/main/java/com/learningpal/service/GapAnalysisService.java",
+      "backend/src/main/java/com/learningpal/service/StudentResourceService.java"
+    ],
+    "ordinary_attack_class_block": "Multi-tenant 404 isolation and parameterized persistence",
+    "selected_companion_blocks": [
+      "DATA-ISOLATION-AND-LIFECYCLE.md"
+    ],
+    "excluded_blocks": [
+      {
+        "block": "CLIENT-SIDE.md",
+        "reason": "Authoritative tenant scoping and query construction occur on the server."
+      }
+    ],
+    "prior_status": "prior_covered_changed_source",
+    "attempts": [],
+    "wave": 1,
+    "status": "candidate",
+    "agent_id": "auditor-d",
+    "reviewed_paths": [
+      "backend/src/main/java/com/learningpal/controller/StudentProgressController.java",
+      "backend/src/main/java/com/learningpal/controller/StudentResourceController.java",
+      "backend/src/main/java/com/learningpal/service/GapAnalysisService.java",
+      "backend/src/main/java/com/learningpal/service/StudentResourceService.java"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "auditor-d",
+        "reviewed_paths": [
+          "backend/src/main/java/com/learningpal/controller/StudentProgressController.java",
+          "backend/src/main/java/com/learningpal/controller/StudentResourceController.java",
+          "backend/src/main/java/com/learningpal/service/GapAnalysisService.java",
+          "backend/src/main/java/com/learningpal/service/StudentResourceService.java"
+        ],
+        "invariant": "Topic and resource endpoints enforce subject/class membership and institution isolation (404 on mismatch); JPA @Query methods bind parameters safely.",
+        "method": "source",
+        "result": "Confirmed SEC3-001 (GapAnalysisService topic/progress cross-tenant leak) and SEC3-002 (StudentResourceService cross-subject & untagged-resource bypass); rejected JPQL injection (REJECTED-002).",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [
+      "REJECTED-002",
+      "SEC3-001",
+      "SEC3-002"
+    ],
+    "unresolved": []
+  },
+  {
+    "coverage_id": "api-endpoints::validation-and-survey::validation-and-measurement::data-isolation-and-lifecycle",
+    "canonical_refs": {
+      "surface": "api-endpoints",
+      "boundary": "validation-and-survey",
+      "subsystem": "validation-and-measurement",
+      "attack_class": "data-isolation-and-lifecycle"
+    },
+    "surface": "API Endpoints (/api/teacher/classes/**/validation/**, /api/admin/validation/**, /api/survey/**, /api/student/ratings/**)",
+    "boundary": "Blind validation class scoping, survey version integrity, and rating ID isolation",
+    "subsystem": "ValidationService, MeasurementSurveyService & MeasurementRatingService",
+    "attack_class": "DATA-ISOLATION-AND-LIFECYCLE",
+    "starting_paths": [
+      "backend/src/main/java/com/learningpal/service/ValidationService.java",
+      "backend/src/main/java/com/learningpal/service/MeasurementSurveyService.java",
+      "backend/src/main/java/com/learningpal/service/MeasurementRatingService.java"
+    ],
+    "ordinary_attack_class_block": "Class-scoped telemetry segregation and server-controlled survey versioning",
+    "selected_companion_blocks": [
+      "DATA-ISOLATION-AND-LIFECYCLE.md"
+    ],
+    "excluded_blocks": [
+      {
+        "block": "AI-AND-LLM.md",
+        "reason": "Validation lab and surveys are strictly deterministic without LLM calls."
+      }
+    ],
+    "prior_status": "prior_confirmed_changed_source",
+    "attempts": [],
+    "wave": 1,
+    "status": "candidate",
+    "agent_id": "auditor-c",
+    "reviewed_paths": [
+      "backend/src/main/java/com/learningpal/controller/SurveyController.java",
+      "backend/src/main/java/com/learningpal/repository/GapValidationLabelRepository.java",
+      "backend/src/main/java/com/learningpal/repository/StudentTopicMasteryRepository.java",
+      "backend/src/main/java/com/learningpal/service/MeasurementRatingService.java",
+      "backend/src/main/java/com/learningpal/service/MeasurementSurveyService.java",
+      "backend/src/main/java/com/learningpal/service/ValidationService.java"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "auditor-c",
+        "reviewed_paths": [
+          "backend/src/main/java/com/learningpal/controller/SurveyController.java",
+          "backend/src/main/java/com/learningpal/repository/GapValidationLabelRepository.java",
+          "backend/src/main/java/com/learningpal/repository/StudentTopicMasteryRepository.java",
+          "backend/src/main/java/com/learningpal/service/MeasurementRatingService.java",
+          "backend/src/main/java/com/learningpal/service/MeasurementSurveyService.java",
+          "backend/src/main/java/com/learningpal/service/ValidationService.java"
+        ],
+        "invariant": "Class-scoped validation queries only fall back to ClassroomIsNull records; SurveyService pins CURRENT_SURVEY_VERSION; ratings return uniform 404/400 across missing vs foreign IDs.",
+        "method": "source",
+        "result": "Confirmed SEC3-007 (cross-class validation fallback leak & surveyVersion ballot stuffing) and rating ID error oracle (SEC3-010).",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [
+      "SEC3-007",
+      "SEC3-010"
+    ],
+    "unresolved": []
+  },
+  {
+    "coverage_id": "browser-spa::client-session-and-dom::frontend-and-matrix::client-side",
+    "canonical_refs": {
+      "surface": "browser-spa",
+      "boundary": "client-session-and-dom",
+      "subsystem": "frontend-and-matrix",
+      "attack_class": "client-side"
+    },
+    "surface": "React SPA & Isolation Matrix (frontend/src/**, docs/ISOLATION_MATRIX.md)",
+    "boundary": "Browser storage, external URL scheme sanitization, API route alignment, and dependency advisories",
+    "subsystem": "Frontend SPA, Dependencies & Isolation Documentation",
+    "attack_class": "CLIENT-SIDE",
+    "starting_paths": [
+      "frontend/src/context/AuthContext.jsx",
+      "frontend/src/pages/TakeAssessment.jsx",
+      "frontend/src/pages/SubjectDashboard.jsx",
+      "docs/ISOLATION_MATRIX.md"
+    ],
+    "ordinary_attack_class_block": "Client-side XSS/URI hygiene, session cleanup, and endpoint matrix synchronization",
+    "selected_companion_blocks": [
+      "CLIENT-SIDE.md",
+      "SUPPLY-CHAIN-AND-RELEASE.md"
+    ],
+    "excluded_blocks": [
+      {
+        "block": "AI-AND-LLM.md",
+        "reason": "Frontend displays sanitized data and honesty copy only."
+      }
+    ],
+    "prior_status": "prior_confirmed_changed_source",
+    "attempts": [],
+    "wave": 1,
+    "status": "candidate",
+    "agent_id": "auditor-d",
+    "reviewed_paths": [
+      "backend/src/test/java/com/learningpal/IsolationMatrixTests.java",
+      "docs/ISOLATION_MATRIX.md",
+      "frontend/package-lock.json",
+      "frontend/package.json",
+      "frontend/src/App.jsx",
+      "frontend/src/context/AuthContext.jsx",
+      "frontend/src/data/content.js",
+      "frontend/src/pages/AdminHome.jsx",
+      "frontend/src/pages/SubjectDashboard.jsx",
+      "frontend/src/pages/SuperAdminDashboard.jsx",
+      "frontend/src/pages/TakeAssessment.jsx",
+      "frontend/src/pages/TeacherSubjectDetail.jsx",
+      "frontend/src/services/teacherService.js"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "auditor-d",
+        "reviewed_paths": [
+          "backend/src/test/java/com/learningpal/IsolationMatrixTests.java",
+          "docs/ISOLATION_MATRIX.md",
+          "frontend/package-lock.json",
+          "frontend/package.json",
+          "frontend/src/App.jsx",
+          "frontend/src/context/AuthContext.jsx",
+          "frontend/src/data/content.js",
+          "frontend/src/pages/AdminHome.jsx",
+          "frontend/src/pages/SubjectDashboard.jsx",
+          "frontend/src/pages/SuperAdminDashboard.jsx",
+          "frontend/src/pages/TakeAssessment.jsx",
+          "frontend/src/pages/TeacherSubjectDetail.jsx",
+          "frontend/src/services/teacherService.js"
+        ],
+        "invariant": "Logout clears local drafts/achievements; links allow only http(s); API routes match backend mappings; isolation matrix & tests stay synchronized.",
+        "method": "source",
+        "result": "Confirmed SEC3-011 (matrix/test drift), SEC3-013 (localStorage cleanup, broken suggest URL, href scheme guard, copy), and SEC3-014 (dev-only Vite/esbuild advisory).",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [
+      "SEC3-011",
+      "SEC3-013",
+      "SEC3-014"
+    ],
+    "unresolved": []
+  }
+]

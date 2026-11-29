@@ -913,7 +913,7 @@ export default function SubjectDashboard() {
                                 </button>
                               ) : (
                                 <a
-                                  href={res.url}
+                                  href={typeof res.url === 'string' && /^https?:\/\//i.test(res.url.trim()) ? res.url.trim() : '#'}
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   className="inline-flex items-center gap-1.5 text-xs font-bold text-redpen hover:underline"

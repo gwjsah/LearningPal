@@ -295,8 +295,8 @@ export default function TakeAssessment() {
       }
       setIsFullscreen(Boolean(document.fullscreenElement));
     } catch {
-      // Browser blocked fullscreen (e.g. headless/mobile); still allow entering with focus monitoring active
-      setIsFullscreen(true);
+      // Only bypass fullscreen gate when browser lacks fullscreen capability; keep prompt up if user declined
+      setIsFullscreen(!document.fullscreenEnabled);
     }
   };
 
@@ -741,6 +741,7 @@ export default function TakeAssessment() {
                   value={answers[currentQuestion.id]?.textAnswer || ''}
                   onChange={(e) => handleTextAnswerChange(currentQuestion.id, e.target.value)}
                   onPaste={handleRestrictedPaste}
+                  onDrop={handleRestrictedPaste}
                   placeholder="Type your answer…"
                   className="w-full px-4 py-3 rounded-xl border-2 border-ink/30 dark:border-chalkboard-borderSubtle bg-paper-card dark:bg-chalkboard-card text-ink dark:text-chalkboard-chalk text-sm sm:text-base focus:outline-none focus:border-redpen"
                 />
@@ -763,6 +764,7 @@ export default function TakeAssessment() {
                   value={answers[currentQuestion.id]?.textAnswer || ''}
                   onChange={(e) => handleTextAnswerChange(currentQuestion.id, e.target.value)}
                   onPaste={handleRestrictedPaste}
+                  onDrop={handleRestrictedPaste}
                   placeholder="Write your response clearly…"
                   className="w-full px-4 py-3 rounded-xl border-2 border-ink/30 dark:border-chalkboard-borderSubtle bg-paper-card dark:bg-chalkboard-card text-ink dark:text-chalkboard-chalk text-sm sm:text-base leading-relaxed focus:outline-none focus:border-redpen"
                 />

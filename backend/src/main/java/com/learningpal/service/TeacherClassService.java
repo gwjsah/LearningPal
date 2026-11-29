@@ -166,6 +166,15 @@ public class TeacherClassService {
         ClassEntity newClass = new ClassEntity(institution, subject, teacher, trimmedName, joinCode);
         ClassEntity saved = classEntityRepository.save(newClass);
 
+        // WHY: Teacher-owned subjects may already have PUBLISHED exams locked in existing sections; initialize new sections locked too.
+        if (subject.getOwner() != null) {
+            for (Assessment assessment : assessmentRepository.findBySubjectAndStatus(subject, AssessmentStatus.PUBLISHED)) {
+                classAssessmentSettingRepository.save(
+                        new ClassAssessmentSetting(saved, assessment, null, null, !assessment.isStrictMode(), true)
+                );
+            }
+        }
+
         return TeacherClassDto.fromEntity(saved, 0);
     }
 
@@ -608,11 +617,8 @@ public class TeacherClassService {
 
         Assessment assessment = assessmentRepository.findById(assessmentId)
                 .filter(a -> a.getStatus() == AssessmentStatus.PUBLISHED)
-                .orElseThrow(() -> new ResourceNotFoundException("Assessment not found: " + assessmentId));
-
-        if (!assessment.getSubject().getId().equals(cls.getSubject().getId())) {
-            throw new ResourceNotFoundException("Assessment does not belong to this class subject: " + assessmentId);
-        }
+                .filter(a -> a.getSubject().getId().equals(cls.getSubject().getId()))
+                .orElseThrow(() -> new ResourceNotFoundException("Resource not found"));
 
         List<AssessmentQuestion> assessmentQuestions =
                 assessmentQuestionRepository.findByAssessmentIdOrderByPositionAsc(assessment.getId());
@@ -852,11 +858,8 @@ public class TeacherClassService {
 
         Assessment assessment = assessmentRepository.findById(assessmentId)
                 .filter(a -> a.getStatus() == AssessmentStatus.PUBLISHED)
-                .orElseThrow(() -> new ResourceNotFoundException("Assessment not found: " + assessmentId));
-
-        if (!assessment.getSubject().getId().equals(cls.getSubject().getId())) {
-            throw new ResourceNotFoundException("Assessment does not belong to this class subject: " + assessmentId);
-        }
+                .filter(a -> a.getSubject().getId().equals(cls.getSubject().getId()))
+                .orElseThrow(() -> new ResourceNotFoundException("Resource not found"));
 
         ClassAssessmentSetting setting = classAssessmentSettingRepository
                 .findByClassEntityAndAssessment(cls, assessment)
@@ -959,17 +962,14 @@ public class TeacherClassService {
 
         Assessment assessment = assessmentRepository.findById(assessmentId)
                 .filter(a -> a.getStatus() == AssessmentStatus.PUBLISHED)
-                .orElseThrow(() -> new ResourceNotFoundException("Assessment not found: " + assessmentId));
-
-        if (!assessment.getSubject().getId().equals(cls.getSubject().getId())) {
-            throw new ResourceNotFoundException("Assessment does not belong to this class subject: " + assessmentId);
-        }
+                .filter(a -> a.getSubject().getId().equals(cls.getSubject().getId()))
+                .orElseThrow(() -> new ResourceNotFoundException("Resource not found"));
 
         User student = userRepository.findById(request.studentId())
-                .orElseThrow(() -> new ResourceNotFoundException("Student not found: " + request.studentId()));
+                .orElseThrow(() -> new ResourceNotFoundException("Resource not found"));
 
         if (!enrollmentRepository.existsByStudentAndClassEntity(student, cls)) {
-            throw new ResourceNotFoundException("Student is not enrolled in this class");
+            throw new ResourceNotFoundException("Resource not found");
         }
 
         AssessmentAccess access = assessmentAccessRepository
@@ -990,10 +990,10 @@ public class TeacherClassService {
         ClassEntity cls = tenantAccess.requireOwnedClass(teacher, classId, classEntityRepository);
 
         User student = userRepository.findById(studentId)
-                .orElseThrow(() -> new ResourceNotFoundException("Student not found: " + studentId));
+                .orElseThrow(() -> new ResourceNotFoundException("Resource not found"));
 
         Enrollment enrollment = enrollmentRepository.findByStudentAndClassEntity(student, cls)
-                .orElseThrow(() -> new ResourceNotFoundException("Student is not enrolled in this class"));
+                .orElseThrow(() -> new ResourceNotFoundException("Resource not found"));
 
         Subject subject = cls.getSubject();
         List<Topic> topics = topicRepository.findBySubjectOrderByDisplayOrderAsc(subject);
@@ -1483,18 +1483,15 @@ public class TeacherClassService {
         }
 
         User student = userRepository.findById(studentId)
-                .orElseThrow(() -> new ResourceNotFoundException("Student not found: " + studentId));
+                .orElseThrow(() -> new ResourceNotFoundException("Resource not found"));
 
         if (!enrollmentRepository.existsByStudentAndClassEntity(student, cls)) {
-            throw new ResourceNotFoundException("Student is not enrolled in this class");
+            throw new ResourceNotFoundException("Resource not found");
         }
 
         Topic topic = topicRepository.findById(request.topicId())
-                .orElseThrow(() -> new ResourceNotFoundException("Topic not found: " + request.topicId()));
-
-        if (!topic.getSubject().getId().equals(cls.getSubject().getId())) {
-            throw new BadRequestException("Topic does not belong to this class subject: " + request.topicId());
-        }
+                .filter(t -> t.getSubject().getId().equals(cls.getSubject().getId()))
+                .orElseThrow(() -> new BadRequestException("Topic does not belong to this class subject"));
 
         if (request.note() == null || request.note().trim().isEmpty()) {
             throw new BadRequestException("Intervention note is required");

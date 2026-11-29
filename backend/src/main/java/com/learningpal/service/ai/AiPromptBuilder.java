@@ -91,7 +91,7 @@ public class AiPromptBuilder {
         sb.append("Generate ").append(questionCount).append(" ").append(label)
                 .append(" question(s) strictly based on the following section text.\n\n");
         sb.append(SECTION_START).append("\n");
-        sb.append(sectionText != null ? sectionText.trim() : "");
+        sb.append(sanitizeSectionText(sectionText));
         sb.append("\n").append(SECTION_END).append("\n");
 
         if (userSuffix != null && !userSuffix.isBlank()) {
@@ -113,7 +113,7 @@ public class AiPromptBuilder {
                 .append(effective.name()).append(" JSON validation: ").append(errorReason).append("\n");
         sb.append("Please output strictly valid JSON conforming to the schema with ").append(questionCount).append(" question(s).\n\n");
         sb.append(SECTION_START).append("\n");
-        sb.append(sectionText != null ? sectionText.trim() : "");
+        sb.append(sanitizeSectionText(sectionText));
         sb.append("\n").append(SECTION_END).append("\n");
 
         if (userSuffix != null && !userSuffix.isBlank()) {
@@ -121,6 +121,16 @@ public class AiPromptBuilder {
         }
 
         return sb.toString();
+    }
+
+    private static String sanitizeSectionText(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        // WHY: Prevent untrusted extracted PDF/DOCX text from closing or forging section prompt boundaries.
+        return raw.replace(SECTION_START, "")
+                .replace(SECTION_END, "")
+                .trim();
     }
 
     /**

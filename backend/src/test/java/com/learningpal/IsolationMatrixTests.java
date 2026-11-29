@@ -900,11 +900,15 @@ public class IsolationMatrixTests {
                         .content(instPayload))
                 .andExpect(status().isCreated());
 
-        // POST /api/super/admins non-superadmin -> 403
-        mockMvc.perform(post("/api/super/admins")
-                        .header("Authorization", "Bearer " + tokenTeacherA1)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{}"))
+        // Survey endpoints require STUDENT or TEACHER role at Spring Security filter (403 for ADMIN & SUPER_ADMIN) and emit security headers
+        mockMvc.perform(get("/api/survey")
+                        .header("Authorization", "Bearer " + tokenAdminA))
+                .andExpect(status().isForbidden())
+                .andExpect(header().string("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'"))
+                .andExpect(header().string("Referrer-Policy", "strict-origin-when-cross-origin"))
+                .andExpect(header().string("Permissions-Policy", "camera=(), microphone=(), geolocation=()"));
+        mockMvc.perform(get("/api/survey")
+                        .header("Authorization", "Bearer " + tokenSuperAdmin))
                 .andExpect(status().isForbidden());
     }
 
@@ -1225,5 +1229,100 @@ public class IsolationMatrixTests {
         mockMvc.perform(get(url)
                         .header("Authorization", "Bearer " + tokenAdminA))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("SEC3-001: Cross-tenant topic progress detail returns 404 and /api/student/progress omits foreign topics")
+    void testSec3TopicAndProgressCrossTenantIsolation() throws Exception {
+        long suffix = System.nanoTime();
+        Subject foreignSubj = subjectRepository.save(new Subject("FOR_SUBJ_" + suffix, "Foreign Private Subject", "Secret", teacherB1));
+        Topic foreignTopic = topicRepository.save(new Topic(foreignSubj, "Secret Foreign Topic " + suffix, "Private notes", 1));
+        resourceRepository.save(new Resource(foreignSubj, foreignTopic, "Secret Study Guide", "Guide", ResourceType.NOTE, "Confidential content", null, DifficultyLevel.EASY, teacherB1));
+
+        // Class-scoped topic detail rejects foreign topicId with 404
+        mockMvc.perform(get("/api/student/classes/" + classA1.getId() + "/progress/topics/" + foreignTopic.getId())
+                        .header("Authorization", "Bearer " + tokenStudentA1))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("Resource not found"));
+
+        // Global student progress never returns foreign tenant's private topic
+        String progressBody = mockMvc.perform(get("/api/student/progress")
+                        .header("Authorization", "Bearer " + tokenStudentA1))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertFalse(progressBody.contains("Secret Foreign Topic " + suffix));
+    }
+
+    @Test
+    @DisplayName("SEC3-002/003/011/012: Resource completion isolation, Pal partial PATCH preservation, and UserStatus guards")
+    void testSec3ResourceCompletionPalAndLifecycleGuards() throws Exception {
+        long suffix = System.nanoTime();
+        Subject foreignSubj = subjectRepository.save(new Subject("FOR_RES_" + suffix, "Foreign Resource Subj", "Secret", teacherB1));
+        Topic foreignTopic = topicRepository.save(new Topic(foreignSubj, "Foreign Res Topic", "Secret", 1));
+        Resource foreignTagged = resourceRepository.save(new Resource(foreignSubj, foreignTopic, "Foreign Link", "Desc", ResourceType.LINK, null, "https://example.com/foreign", DifficultyLevel.EASY, teacherB1));
+        Resource foreignUntagged = resourceRepository.save(new Resource(foreignSubj, null, "Foreign Untagged File", "Desc", ResourceType.FILE, null, null, DifficultyLevel.EASY, teacherB1));
+
+        // Cross-subject class completion returns 404
+        mockMvc.perform(post("/api/student/classes/" + classA1.getId() + "/resources/" + foreignTagged.getId() + "/complete")
+                        .header("Authorization", "Bearer " + tokenStudentA1))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(delete("/api/student/classes/" + classA1.getId() + "/resources/" + foreignTagged.getId() + "/complete")
+                        .header("Authorization", "Bearer " + tokenStudentA1))
+                .andExpect(status().isNotFound());
+
+        // Legacy endpoint rejects untagged foreign resource (topic == null) with 404
+        mockMvc.perform(post("/api/student/resources/" + foreignUntagged.getId() + "/complete")
+                        .header("Authorization", "Bearer " + tokenStudentA1))
+                .andExpect(status().isNotFound());
+
+        // SEC3-012: Partial PATCH /api/student/pal preserves existing name/style/color; TEACHER gets 403
+        mockMvc.perform(patch("/api/student/pal")
+                        .header("Authorization", "Bearer " + tokenStudentA1)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"palName\":\"Pippa\",\"palStyle\":\"owl\",\"palColor\":\"sky\"}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(patch("/api/student/pal")
+                        .header("Authorization", "Bearer " + tokenStudentA1)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"palEnabled\":false}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.palName").value("Pippa"))
+                .andExpect(jsonPath("$.palStyle").value("owl"))
+                .andExpect(jsonPath("$.palColor").value("sky"))
+                .andExpect(jsonPath("$.palEnabled").value(false));
+        mockMvc.perform(patch("/api/student/pal")
+                        .header("Authorization", "Bearer " + tokenTeacherA1)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"palEnabled\":false}"))
+                .andExpect(status().isForbidden());
+
+        // SEC3-003: Strict user lifecycle transitions in Admin & SuperAdmin
+        User pendingTeacher = userRepository.save(new User("Pending Teacher", "pend_" + suffix + "@pilot.edu",
+                passwordEncoder.encode("Password123!"), Role.TEACHER, UserStatus.PENDING, instA));
+        User rejectedTeacher = userRepository.save(new User("Rejected Teacher", "rej_" + suffix + "@pilot.edu",
+                passwordEncoder.encode("Password123!"), Role.TEACHER, UserStatus.REJECTED, instA));
+        User superAdmin = userRepository.findByEmail("superadmin@learningpal.edu").orElseGet(() ->
+                userRepository.save(new User("Super Admin", "superadmin@learningpal.edu",
+                        passwordEncoder.encode("pass"), Role.SUPER_ADMIN, UserStatus.ACTIVE, null)));
+        String tokenSuperAdmin = jwtService.generateToken(superAdmin);
+
+        mockMvc.perform(post("/api/admin/users/" + pendingTeacher.getId() + "/reactivate")
+                        .header("Authorization", "Bearer " + tokenAdminA))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/admin/users/" + rejectedTeacher.getId() + "/reactivate")
+                        .header("Authorization", "Bearer " + tokenAdminA))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/admin/users/" + pendingTeacher.getId() + "/deactivate")
+                        .header("Authorization", "Bearer " + tokenAdminA))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/admin/teachers/" + teacherA1.getId() + "/reject")
+                        .header("Authorization", "Bearer " + tokenAdminA))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/super/users/" + pendingTeacher.getId() + "/reactivate")
+                        .header("Authorization", "Bearer " + tokenSuperAdmin))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/super/users/" + superAdmin.getId() + "/reactivate")
+                        .header("Authorization", "Bearer " + tokenSuperAdmin))
+                .andExpect(status().isBadRequest());
     }
 }

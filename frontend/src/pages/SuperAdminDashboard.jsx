@@ -802,16 +802,20 @@ export default function SuperAdminDashboard() {
                             <span className="text-[11px] font-mono text-ink-muted dark:text-chalkboard-muted">
                               Protected
                             </span>
+                          ) : u.status !== 'ACTIVE' && u.status !== 'DEACTIVATED' ? (
+                            <span className="text-[11px] font-mono text-ink-muted dark:text-chalkboard-muted italic">
+                              —
+                            </span>
                           ) : (
                             <Button
-                              variant={isDeactivated ? 'secondary' : 'danger'}
+                              variant={u.status === 'DEACTIVATED' ? 'secondary' : 'danger'}
                               size="sm"
                               disabled={busy}
                               onClick={() =>
-                                isDeactivated ? handleToggleUserStatus(u) : setUserToDeactivate(u)
+                                u.status === 'DEACTIVATED' ? handleToggleUserStatus(u) : setUserToDeactivate(u)
                               }
                             >
-                              {isDeactivated ? (
+                              {u.status === 'DEACTIVATED' ? (
                                 <>
                                   <UserCheck className="w-3.5 h-3.5" aria-hidden="true" />
                                   <span>{busy ? 'Saving…' : 'Reactivate'}</span>

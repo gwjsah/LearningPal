@@ -1,6 +1,8 @@
 package com.learningpal.dto;
 
 import com.learningpal.entity.AssessmentKind;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.Size;
@@ -17,6 +19,8 @@ public record CreateQuizRequest(
 
         AssessmentKind kind,
 
+        @Min(value = 1, message = "Time limit must be at least 1 minute")
+        @Max(value = 1440, message = "Time limit cannot exceed 1440 minutes")
         Integer timeLimitMinutes,
 
         Boolean strictMode,

@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
+import java.util.Locale;
 
 /**
  * Service responsible for generating, signing, parsing, and validating JWT tokens.
@@ -25,10 +26,27 @@ public class JwtService {
     public JwtService(
             @Value("${app.jwt.secret}") String secret,
             @Value("${app.jwt.expiration-ms:86400000}") long expirationMs) {
+        if (isPlaceholderSecret(secret)) {
+            throw new IllegalStateException("app.jwt.secret must be configured with a cryptographically random 256-bit secret (not a template placeholder).");
+        }
         // Enforce secure key length (minimum 256 bits / 32 bytes for HS256)
         byte[] keyBytes = secret.getBytes(StandardCharsets.UTF_8);
         this.signingKey = Keys.hmacShaKeyFor(keyBytes);
         this.expirationMs = expirationMs;
+    }
+
+    /**
+     * Rejects unset or template placeholder secrets/passwords so example files cannot silently boot weak credentials.
+     */
+    public static boolean isPlaceholderSecret(String value) {
+        if (value == null || value.isBlank()) {
+            return true;
+        }
+        String upper = value.trim().toUpperCase(Locale.ROOT);
+        return upper.startsWith("CHANGE_ME")
+                || upper.startsWith("REPLACE_WITH")
+                || upper.startsWith("YOUR_")
+                || "CHANGEME".equals(upper);
     }
 
     /**
