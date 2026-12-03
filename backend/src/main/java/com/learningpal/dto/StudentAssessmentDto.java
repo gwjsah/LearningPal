@@ -22,8 +22,34 @@ public record StudentAssessmentDto(
         boolean canStart,        // true if attempt can be started/resumed/retaken
         boolean awaitingTeacherGrading,
         Instant availableFrom,
-        Instant availableUntil
+        Instant availableUntil,
+        boolean resultsReleased,
+        boolean showLeaderboard
 ) {
+    public StudentAssessmentDto(
+            Long id,
+            String title,
+            String description,
+            String subjectName,
+            int questionCount,
+            String latestAttemptStatus,
+            Double latestAttemptScore,
+            Double latestAttemptMaxScore,
+            Long latestAttemptId,
+            Instant latestAttemptSubmittedAt,
+            String accessStatus,
+            String lockReason,
+            boolean canStart,
+            boolean awaitingTeacherGrading,
+            Instant availableFrom,
+            Instant availableUntil
+    ) {
+        this(id, title, description, subjectName, questionCount, latestAttemptStatus,
+             latestAttemptScore, latestAttemptMaxScore, latestAttemptId, latestAttemptSubmittedAt,
+             accessStatus, lockReason, canStart, awaitingTeacherGrading, availableFrom, availableUntil,
+             true, false);
+    }
+
     public StudentAssessmentDto(
             Long id,
             String title,
@@ -38,7 +64,7 @@ public record StudentAssessmentDto(
     ) {
         this(id, title, description, subjectName, questionCount, latestAttemptStatus,
              latestAttemptScore, latestAttemptMaxScore, latestAttemptId, latestAttemptSubmittedAt,
-             "OPEN", null, true, false, null, null);
+             "OPEN", null, true, false, null, null, true, false);
     }
 
     public StudentAssessmentDto(
@@ -58,7 +84,7 @@ public record StudentAssessmentDto(
     ) {
         this(id, title, description, subjectName, questionCount, latestAttemptStatus,
              latestAttemptScore, latestAttemptMaxScore, latestAttemptId, latestAttemptSubmittedAt,
-             accessStatus, lockReason, canStart, false, null, null);
+             accessStatus, lockReason, canStart, false, null, null, true, false);
     }
 
     public StudentAssessmentDto(
@@ -79,6 +105,6 @@ public record StudentAssessmentDto(
     ) {
         this(id, title, description, subjectName, questionCount, latestAttemptStatus,
              latestAttemptScore, latestAttemptMaxScore, latestAttemptId, latestAttemptSubmittedAt,
-             accessStatus, lockReason, canStart, awaitingTeacherGrading, null, null);
+             accessStatus, lockReason, canStart, awaitingTeacherGrading, null, null, true, false);
     }
 }

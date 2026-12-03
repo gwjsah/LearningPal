@@ -45,6 +45,7 @@ public class TeacherClassService {
     private final JoinCodeGenerator joinCodeGenerator;
     private final TenantAccess tenantAccess;
     private final AiGradeSuggestionService aiGradeSuggestionService;
+    private final AssessmentReleaseAndLeaderboardService releaseAndLeaderboardService;
 
     /**
      * Threshold for flagging students who require immediate academic intervention.
@@ -80,7 +81,8 @@ public class TeacherClassService {
             StudentResourceService studentResourceService,
             JoinCodeGenerator joinCodeGenerator,
             TenantAccess tenantAccess,
-            AiGradeSuggestionService aiGradeSuggestionService) {
+            AiGradeSuggestionService aiGradeSuggestionService,
+            AssessmentReleaseAndLeaderboardService releaseAndLeaderboardService) {
         this.userRepository = userRepository;
         this.subjectRepository = subjectRepository;
         this.classEntityRepository = classEntityRepository;
@@ -103,6 +105,7 @@ public class TeacherClassService {
         this.joinCodeGenerator = joinCodeGenerator;
         this.tenantAccess = tenantAccess;
         this.aiGradeSuggestionService = aiGradeSuggestionService;
+        this.releaseAndLeaderboardService = releaseAndLeaderboardService;
     }
 
     /**
@@ -582,6 +585,10 @@ public class TeacherClassService {
             int submittedStudentCount = submittedStudentsByAssessment.getOrDefault(a.getId(), Set.of()).size();
             int ungradedCount = ungradedByAssessment.getOrDefault(a.getId(), 0);
             String status = resolveClassAssessmentStatus(a, availableFrom, availableUntil, locked, now);
+            String resultReleaseMode = hasCustom ? setting.getResultReleaseMode() : AssessmentReleaseAndLeaderboardService.MODE_IMMEDIATE;
+            Instant resultsReleaseAt = hasCustom ? setting.getResultsReleaseAt() : null;
+            boolean resultsReleased = releaseAndLeaderboardService.isResultsReleased(setting, cls.getId(), a.getId(), now);
+            boolean showLeaderboard = hasCustom && setting.isShowLeaderboard();
 
             result.add(new TeacherClassAssessmentDto(
                     a.getId(),
@@ -598,7 +605,11 @@ public class TeacherClassService {
                     attemptCount,
                     enrolledCount,
                     submittedStudentCount,
-                    locked
+                    locked,
+                    resultReleaseMode,
+                    resultsReleaseAt,
+                    resultsReleased,
+                    showLeaderboard
             ));
         }
         return result;
@@ -792,6 +803,11 @@ public class TeacherClassService {
                 ? null
                 : Math.round(submittedPercentages.stream().mapToDouble(Double::doubleValue).average().orElse(0.0) * 10.0) / 10.0;
 
+        String resultReleaseMode = setting != null ? setting.getResultReleaseMode() : AssessmentReleaseAndLeaderboardService.MODE_IMMEDIATE;
+        Instant resultsReleaseAt = setting != null ? setting.getResultsReleaseAt() : null;
+        boolean resultsReleased = releaseAndLeaderboardService.isResultsReleased(setting, cls.getId(), assessment.getId(), Instant.now());
+        boolean showLeaderboard = setting != null && setting.isShowLeaderboard();
+
         return new TeacherAssessmentSubmissionsDto(
                 cls.getId(),
                 cls.getName(),
@@ -815,7 +831,11 @@ public class TeacherClassService {
                 classAverage,
                 assessment.isStrictMode(),
                 flaggedCount,
-                rows
+                rows,
+                resultReleaseMode,
+                resultsReleaseAt,
+                resultsReleased,
+                showLeaderboard
         );
     }
 
@@ -865,6 +885,9 @@ public class TeacherClassService {
                 .findByClassEntityAndAssessment(cls, assessment)
                 .orElseGet(() -> new ClassAssessmentSetting(cls, assessment, null, null, true));
 
+        boolean wasReleasedBefore = releaseAndLeaderboardService.isResultsReleased(
+                setting, cls.getId(), assessment.getId(), releaseAndLeaderboardService.nowUtc());
+
         setting.setAvailableFrom(request.availableFrom());
         setting.setAvailableUntil(request.availableUntil());
         if (request.allowRetakes() != null) {
@@ -877,12 +900,52 @@ public class TeacherClassService {
             setting.setLocked(false);
         }
 
+        Instant now = releaseAndLeaderboardService.nowUtc();
+        if (request.resultReleaseMode() != null && !request.resultReleaseMode().isBlank()) {
+            String previousMode = setting.getResultReleaseMode();
+            String normalizedMode = request.resultReleaseMode().trim().toUpperCase(Locale.ROOT);
+            if (!AssessmentReleaseAndLeaderboardService.MODE_IMMEDIATE.equals(normalizedMode)
+                    && !AssessmentReleaseAndLeaderboardService.MODE_SCHEDULED.equals(normalizedMode)
+                    && !AssessmentReleaseAndLeaderboardService.MODE_MANUAL_HOLD.equals(normalizedMode)) {
+                throw new BadRequestException("Invalid result release mode: " + request.resultReleaseMode());
+            }
+            setting.setResultReleaseMode(normalizedMode);
+            if (AssessmentReleaseAndLeaderboardService.MODE_SCHEDULED.equals(normalizedMode)) {
+                if (request.resultsReleaseAt() == null) {
+                    throw new BadRequestException("A release date and time is required for scheduled result release.");
+                }
+                setting.setResultsReleaseAt(request.resultsReleaseAt());
+                if (request.resultsReleaseAt().isAfter(now)) {
+                    setting.setResultsReleased(false);
+                }
+            } else if (AssessmentReleaseAndLeaderboardService.MODE_MANUAL_HOLD.equals(normalizedMode)) {
+                setting.setResultsReleaseAt(null);
+                if (!AssessmentReleaseAndLeaderboardService.MODE_MANUAL_HOLD.equalsIgnoreCase(previousMode)) {
+                    setting.setResultsReleased(false);
+                }
+            } else {
+                // IMMEDIATE
+                setting.setResultsReleaseAt(null);
+                setting.setResultsReleased(true);
+            }
+        }
+        if (request.showLeaderboard() != null) {
+            setting.setShowLeaderboard(request.showLeaderboard());
+        }
+
         ClassAssessmentSetting saved = classAssessmentSettingRepository.save(setting);
         List<Attempt> submittedForAssessment = attemptRepository.findByClassId(cls.getId()).stream()
                 .filter(att -> att.getStatus() == AttemptStatus.SUBMITTED
                         && att.getAssessment() != null
                         && att.getAssessment().getId().equals(assessment.getId()))
                 .toList();
+
+        boolean isReleasedNow = releaseAndLeaderboardService.isResultsReleased(saved, cls.getId(), assessment.getId(), now);
+        // Recalculate in either transition (held -> released OR released -> held) so mastery never leaks or goes stale
+        if (wasReleasedBefore != isReleasedNow) {
+            recalculateMasteryForSubmittedStudents(submittedForAssessment, cls.getId());
+        }
+
         int ungradedCount = submittedForAssessment.stream()
                 .mapToInt(this::countUngradedEssays)
                 .sum();
@@ -892,7 +955,7 @@ public class TeacherClassService {
                 saved.getAvailableFrom(),
                 saved.getAvailableUntil(),
                 saved.isLocked(),
-                Instant.now());
+                now);
 
         int enrolledCount = (int) enrollmentRepository.countByClassEntity(cls);
         int submittedStudentCount = (int) submittedForAssessment.stream()
@@ -917,8 +980,123 @@ public class TeacherClassService {
                 submittedForAssessment.size(),
                 enrolledCount,
                 submittedStudentCount,
-                saved.isLocked()
+                saved.isLocked(),
+                saved.getResultReleaseMode(),
+                saved.getResultsReleaseAt(),
+                isReleasedNow,
+                saved.isShowLeaderboard()
         );
+    }
+
+    /**
+     * Releases held assessment results for a class.
+     * Blocked with 400 BadRequestException if any submitted essay answers remain ungraded.
+     * Returns 404 for non-teachers, foreign teachers, or foreign institutions.
+     */
+    @Transactional
+    public TeacherClassAssessmentDto releaseAssessmentResults(
+            String teacherEmail,
+            Long classId,
+            Long assessmentId) {
+        User teacher = getActiveTeacherOrNotFound(teacherEmail);
+        ClassEntity cls = tenantAccess.requireOwnedClass(teacher, classId, classEntityRepository);
+
+        Assessment assessment = assessmentRepository.findById(assessmentId)
+                .filter(a -> a.getStatus() == AssessmentStatus.PUBLISHED)
+                .filter(a -> a.getSubject().getId().equals(cls.getSubject().getId()))
+                .orElseThrow(() -> new ResourceNotFoundException("Resource not found"));
+
+        int ungradedCount = releaseAndLeaderboardService.countUngradedEssaysInClass(cls.getId(), assessment.getId());
+        if (ungradedCount > 0) {
+            throw new BadRequestException(
+                    "Cannot release results while " + ungradedCount + " essay answer(s) remain ungraded.");
+        }
+
+        ClassAssessmentSetting setting = classAssessmentSettingRepository
+                .findByClassEntityAndAssessment(cls, assessment)
+                .orElseGet(() -> new ClassAssessmentSetting(cls, assessment, null, null, true));
+
+        setting.setResultsReleased(true);
+        ClassAssessmentSetting saved = classAssessmentSettingRepository.save(setting);
+
+        List<Attempt> submittedForAssessment = attemptRepository.findByClassId(cls.getId()).stream()
+                .filter(att -> att.getStatus() == AttemptStatus.SUBMITTED
+                        && att.getAssessment() != null
+                        && att.getAssessment().getId().equals(assessment.getId()))
+                .toList();
+
+        recalculateMasteryForSubmittedStudents(submittedForAssessment, cls.getId());
+
+        int totalQuestions = (int) assessmentQuestionRepository.countByAssessmentId(assessment.getId());
+        Instant now = Instant.now();
+        String status = resolveClassAssessmentStatus(
+                assessment,
+                saved.getAvailableFrom(),
+                saved.getAvailableUntil(),
+                saved.isLocked(),
+                now);
+        int enrolledCount = (int) enrollmentRepository.countByClassEntity(cls);
+        int submittedStudentCount = (int) submittedForAssessment.stream()
+                .map(Attempt::getStudent)
+                .filter(Objects::nonNull)
+                .map(User::getId)
+                .distinct()
+                .count();
+
+        return new TeacherClassAssessmentDto(
+                assessment.getId(),
+                assessment.getTitle(),
+                assessment.getDescription(),
+                assessment.getTimeLimitMinutes(),
+                saved.getAvailableFrom(),
+                saved.getAvailableUntil(),
+                saved.isAllowRetakes(),
+                true,
+                0,
+                status,
+                totalQuestions,
+                submittedForAssessment.size(),
+                enrolledCount,
+                submittedStudentCount,
+                saved.isLocked(),
+                saved.getResultReleaseMode(),
+                saved.getResultsReleaseAt(),
+                true,
+                saved.isShowLeaderboard()
+        );
+    }
+
+    /**
+     * Retrieves a live preview of the class-scoped assessment leaderboard for the owning teacher.
+     * Returns 404 for non-teachers, foreign teachers, or foreign institutions.
+     */
+    @Transactional
+    public AssessmentLeaderboardDto getClassAssessmentLeaderboard(
+            String teacherEmail,
+            Long classId,
+            Long assessmentId) {
+        User teacher = getActiveTeacherOrNotFound(teacherEmail);
+        ClassEntity cls = tenantAccess.requireOwnedClass(teacher, classId, classEntityRepository);
+
+        Assessment assessment = assessmentRepository.findById(assessmentId)
+                .filter(a -> a.getStatus() == AssessmentStatus.PUBLISHED)
+                .filter(a -> a.getSubject().getId().equals(cls.getSubject().getId()))
+                .orElseThrow(() -> new ResourceNotFoundException("Resource not found"));
+
+        gapAnalysisService.materializeDueScheduledReleasesForClass(cls.getId());
+
+        return releaseAndLeaderboardService.buildClassLeaderboard(cls, assessment, null, false);
+    }
+
+    private void recalculateMasteryForSubmittedStudents(List<Attempt> submittedAttempts, Long classId) {
+        Set<Long> studentIds = submittedAttempts.stream()
+                .map(Attempt::getStudent)
+                .filter(Objects::nonNull)
+                .map(User::getId)
+                .collect(Collectors.toSet());
+        for (Long studentId : studentIds) {
+            gapAnalysisService.recalculateForStudentInClass(studentId, classId);
+        }
     }
 
     private int countUngradedEssays(Attempt att) {
@@ -1387,6 +1565,20 @@ public class TeacherClassService {
         // Recalculate student mastery & gap analysis in same transaction
         if (attempt.getClassId() != null) {
             gapAnalysisService.recalculateForStudentInClass(attempt.getStudent().getId(), attempt.getClassId());
+            // If grading this essay cleared the last ungraded essay and results are now released (e.g. past scheduled time),
+            // refresh mastery for all other submitted students in this class+assessment as well.
+            if (qType == QuestionType.ESSAY && attempt.getAssessment() != null
+                    && releaseAndLeaderboardService.countUngradedEssaysInClass(attempt.getClassId(), attempt.getAssessment().getId()) == 0
+                    && releaseAndLeaderboardService.isResultsReleased(attempt.getClassId(), attempt.getAssessment().getId())) {
+                List<Attempt> others = attemptRepository.findByClassId(attempt.getClassId()).stream()
+                        .filter(att -> att.getStatus() == AttemptStatus.SUBMITTED
+                                && att.getAssessment() != null
+                                && att.getAssessment().getId().equals(attempt.getAssessment().getId())
+                                && att.getStudent() != null
+                                && !att.getStudent().getId().equals(attempt.getStudent().getId()))
+                        .toList();
+                recalculateMasteryForSubmittedStudents(others, attempt.getClassId());
+            }
         } else {
             gapAnalysisService.recalculateForStudent(attempt.getStudent().getId());
         }
@@ -1685,6 +1877,16 @@ public class TeacherClassService {
 
         if (teacher.getRole() != Role.TEACHER || teacher.getStatus() != UserStatus.ACTIVE) {
             throw new AccessDeniedException("Only active teachers can access teacher classroom resources");
+        }
+        return teacher;
+    }
+
+    private User getActiveTeacherOrNotFound(String teacherEmail) {
+        User teacher = userRepository.findByEmail(teacherEmail)
+                .orElseThrow(() -> new ResourceNotFoundException("Resource not found"));
+
+        if (teacher.getRole() != Role.TEACHER || teacher.getStatus() != UserStatus.ACTIVE) {
+            throw new ResourceNotFoundException("Resource not found");
         }
         return teacher;
     }

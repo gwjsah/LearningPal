@@ -40,6 +40,18 @@ public class ClassAssessmentSetting {
     @Column(name = "locked")
     private Boolean locked = false;
 
+    @Column(name = "result_release_mode", length = 20)
+    private String resultReleaseMode = "IMMEDIATE";
+
+    @Column(name = "results_release_at")
+    private Instant resultsReleaseAt;
+
+    @Column(name = "results_released")
+    private Boolean resultsReleased = false;
+
+    @Column(name = "show_leaderboard")
+    private Boolean showLeaderboard = false;
+
     public ClassAssessmentSetting() {
     }
 
@@ -106,6 +118,40 @@ public class ClassAssessmentSetting {
 
     public void setLocked(boolean locked) {
         this.locked = locked;
+    }
+
+    public String getResultReleaseMode() {
+        return resultReleaseMode != null ? resultReleaseMode : "IMMEDIATE";
+    }
+
+    public void setResultReleaseMode(String resultReleaseMode) {
+        this.resultReleaseMode = (resultReleaseMode == null || resultReleaseMode.isBlank())
+                ? "IMMEDIATE"
+                : resultReleaseMode.trim().toUpperCase();
+    }
+
+    public Instant getResultsReleaseAt() {
+        return resultsReleaseAt;
+    }
+
+    public void setResultsReleaseAt(Instant resultsReleaseAt) {
+        this.resultsReleaseAt = resultsReleaseAt;
+    }
+
+    public boolean isResultsReleased() {
+        return Boolean.TRUE.equals(resultsReleased);
+    }
+
+    public void setResultsReleased(boolean resultsReleased) {
+        this.resultsReleased = resultsReleased;
+    }
+
+    public boolean isShowLeaderboard() {
+        return Boolean.TRUE.equals(showLeaderboard);
+    }
+
+    public void setShowLeaderboard(boolean showLeaderboard) {
+        this.showLeaderboard = showLeaderboard;
     }
 }
 

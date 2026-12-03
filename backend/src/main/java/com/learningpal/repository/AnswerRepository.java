@@ -39,5 +39,14 @@ public interface AnswerRepository extends JpaRepository<Answer, Long> {
             @Param("classId") Long classId,
             @Param("status") AttemptStatus status
     );
+
+    @Query("SELECT COUNT(a) FROM Answer a WHERE a.attempt.classId = :classId AND a.attempt.assessment.id = :assessmentId AND a.attempt.status = com.learningpal.entity.AttemptStatus.SUBMITTED AND a.question.type = com.learningpal.entity.QuestionType.ESSAY AND a.finalScore IS NULL")
+    long countUngradedEssaysByClassIdAndAssessmentId(
+            @Param("classId") Long classId,
+            @Param("assessmentId") Long assessmentId
+    );
+
+    @Query("SELECT DISTINCT a.attempt.id FROM Answer a WHERE a.attempt.id IN :attemptIds AND a.question.type = com.learningpal.entity.QuestionType.ESSAY AND a.finalScore IS NULL")
+    List<Long> findAttemptIdsWithUngradedEssays(@Param("attemptIds") java.util.Collection<Long> attemptIds);
 }
 

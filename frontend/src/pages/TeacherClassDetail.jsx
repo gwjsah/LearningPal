@@ -232,6 +232,9 @@ export default function TeacherClassDetail() {
       availableFrom: toLocalDateTimeInput(asm.availableFrom),
       availableUntil: toLocalDateTimeInput(asm.availableUntil),
       allowRetakes: asm.allowRetakes ?? true,
+      resultReleaseMode: asm.resultReleaseMode || 'IMMEDIATE',
+      resultsReleaseAt: toLocalDateTimeInput(asm.resultsReleaseAt),
+      showLeaderboard: Boolean(asm.showLeaderboard),
     });
     setActionError('');
   };
@@ -287,6 +290,12 @@ export default function TeacherClassDetail() {
           : null,
         allowRetakes: scheduleForm.allowRetakes,
         locked: false,
+        resultReleaseMode: scheduleForm.resultReleaseMode || 'IMMEDIATE',
+        resultsReleaseAt:
+          scheduleForm.resultReleaseMode === 'SCHEDULED' && scheduleForm.resultsReleaseAt
+            ? new Date(scheduleForm.resultsReleaseAt).toISOString()
+            : null,
+        showLeaderboard: Boolean(scheduleForm.showLeaderboard),
       };
       const updated = await teacherService.updateClassAssessmentSetting(
         id,
@@ -825,6 +834,87 @@ export default function TeacherClassDetail() {
                       you grant them an individual unlock.
                     </span>
                   </label>
+                </div>
+
+                {/* Result Release Policy */}
+                <div className="pt-3 border-t border-ink/10 dark:border-chalkboard-borderSubtle space-y-3">
+                  <div>
+                    <label
+                      htmlFor="schedule-release-mode"
+                      className="block text-xs font-mono uppercase text-ink-muted dark:text-chalkboard-muted mb-1"
+                    >
+                      Result Release Policy
+                    </label>
+                    <select
+                      id="schedule-release-mode"
+                      value={scheduleForm.resultReleaseMode || 'IMMEDIATE'}
+                      onChange={(e) =>
+                        setScheduleForm((prev) => ({
+                          ...prev,
+                          resultReleaseMode: e.target.value,
+                        }))
+                      }
+                      className="w-full px-3 py-2 rounded-xl border-2 border-ink/20 dark:border-chalkboard-borderSubtle bg-paper-card dark:bg-chalkboard-card text-xs font-mono text-ink dark:text-chalkboard-chalk focus:outline-none focus:border-redpen"
+                    >
+                      <option value="IMMEDIATE">Immediate — Show results right after submission</option>
+                      <option value="SCHEDULED">Scheduled — Release results at a specific date &amp; time</option>
+                      <option value="MANUAL_HOLD">Manual Hold — Hold results until you click Release</option>
+                    </select>
+                    <span className="text-[10px] text-ink-muted dark:text-chalkboard-muted block mt-1">
+                      While held, scores, review explanations, leaderboard, and topic mastery updates remain sealed.
+                    </span>
+                  </div>
+
+                  {scheduleForm.resultReleaseMode === 'SCHEDULED' && (
+                    <div>
+                      <label
+                        htmlFor="schedule-results-release-at"
+                        className="block text-xs font-mono uppercase text-ink-muted dark:text-chalkboard-muted mb-1"
+                      >
+                        Release Results At
+                      </label>
+                      <input
+                        id="schedule-results-release-at"
+                        type="datetime-local"
+                        required
+                        value={scheduleForm.resultsReleaseAt || ''}
+                        onChange={(e) =>
+                          setScheduleForm((prev) => ({
+                            ...prev,
+                            resultsReleaseAt: e.target.value,
+                          }))
+                        }
+                        className="w-full px-3 py-2 rounded-xl border-2 border-ink/20 dark:border-chalkboard-borderSubtle bg-paper-card dark:bg-chalkboard-card text-xs font-mono text-ink dark:text-chalkboard-chalk focus:outline-none focus:border-redpen"
+                      />
+                      <span className="text-[10px] text-ink-muted dark:text-chalkboard-muted block mt-1">
+                        If ungraded essays remain at this time, release automatically waits until all essays are graded.
+                      </span>
+                    </div>
+                  )}
+
+                  <div className="flex items-start gap-3 pt-1">
+                    <input
+                      type="checkbox"
+                      id="showLeaderboardCheck"
+                      checked={Boolean(scheduleForm.showLeaderboard)}
+                      onChange={(e) =>
+                        setScheduleForm((prev) => ({
+                          ...prev,
+                          showLeaderboard: e.target.checked,
+                        }))
+                      }
+                      className="mt-1 w-4 h-4 rounded border-2 border-ink text-redpen focus:ring-redpen"
+                    />
+                    <label
+                      htmlFor="showLeaderboardCheck"
+                      className="text-xs text-ink dark:text-chalkboard-chalk"
+                    >
+                      <span className="font-bold block">Enable Class Leaderboard</span>
+                      <span className="text-ink-muted dark:text-chalkboard-muted block">
+                        Shows the Top 3 Study Pal Podium and Top 10 rankings (by first attempt) once results are released.
+                      </span>
+                    </label>
+                  </div>
                 </div>
 
                 <div className="flex items-center justify-end gap-3 pt-3">

@@ -151,6 +151,28 @@ public class TeacherClassController {
     }
 
     /**
+     * Releases held assessment results for a class (blocked if ungraded essays remain).
+     */
+    @PostMapping("/classes/{classId}/assessments/{assessmentId}/release-results")
+    public ResponseEntity<TeacherClassAssessmentDto> releaseAssessmentResults(
+            @PathVariable Long classId,
+            @PathVariable Long assessmentId,
+            Principal principal) {
+        return ResponseEntity.ok(teacherClassService.releaseAssessmentResults(principal.getName(), classId, assessmentId));
+    }
+
+    /**
+     * Retrieves live preview of the class-scoped assessment leaderboard.
+     */
+    @GetMapping("/classes/{classId}/assessments/{assessmentId}/leaderboard")
+    public ResponseEntity<AssessmentLeaderboardDto> getClassAssessmentLeaderboard(
+            @PathVariable Long classId,
+            @PathVariable Long assessmentId,
+            Principal principal) {
+        return ResponseEntity.ok(teacherClassService.getClassAssessmentLeaderboard(principal.getName(), classId, assessmentId));
+    }
+
+    /**
      * Reopens an assessment attempt for an individual student in the class.
      */
     @PostMapping("/classes/{id}/assessments/{assessmentId}/unlock-student")

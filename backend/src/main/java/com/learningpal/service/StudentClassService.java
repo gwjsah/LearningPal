@@ -117,13 +117,16 @@ public class StudentClassService {
     /**
      * Lists the student's own classes. ACTIVE classes appear first, followed by ARCHIVED classes.
      */
-    @Transactional(readOnly = true)
+    @Transactional
     public List<StudentClassSummaryDto> getStudentClasses(String studentEmail) {
         User student = getActiveStudent(studentEmail);
         List<Enrollment> enrollments = enrollmentRepository.findByStudentOrderedForDashboard(student);
 
         List<StudentClassSummaryDto> list = new ArrayList<>();
         for (Enrollment enrollment : enrollments) {
+            if (enrollment.getClassEntity() != null) {
+                gapAnalysisService.materializeDueScheduledReleasesForClass(enrollment.getClassEntity().getId());
+            }
             list.add(buildClassSummary(student, enrollment));
         }
         return list;

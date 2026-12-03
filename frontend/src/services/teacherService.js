@@ -84,6 +84,20 @@ export const teacherService = {
     }),
 
   /**
+   * Releases held assessment results for a class (blocked if ungraded essays remain).
+   */
+  releaseAssessmentResults: (classId, assessmentId) =>
+    apiRequest(`/teacher/classes/${classId}/assessments/${assessmentId}/release-results`, {
+      method: 'POST',
+    }),
+
+  /**
+   * Retrieves a live preview of the class-scoped assessment leaderboard.
+   */
+  getClassAssessmentLeaderboard: (classId, assessmentId) =>
+    apiRequest(`/teacher/classes/${classId}/assessments/${assessmentId}/leaderboard`),
+
+  /**
    * Reopens an assessment attempt for an individual student.
    */
   unlockStudentAssessment: (id, assessmentId, { studentId, reason, extendedUntil }) =>

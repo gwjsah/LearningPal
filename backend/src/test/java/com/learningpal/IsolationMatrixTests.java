@@ -68,6 +68,9 @@ public class IsolationMatrixTests {
     private EnrollmentRepository enrollmentRepository;
 
     @Autowired
+    private ClassAssessmentSettingRepository classAssessmentSettingRepository;
+
+    @Autowired
     private AssessmentRepository assessmentRepository;
 
     @Autowired
@@ -140,6 +143,7 @@ public class IsolationMatrixTests {
         interventionRepository.deleteAll();
         answerRepository.deleteAll();
         attemptRepository.deleteAll();
+        classAssessmentSettingRepository.deleteAll();
         enrollmentRepository.deleteAll();
         classEntityRepository.deleteAll();
 
@@ -1324,5 +1328,82 @@ public class IsolationMatrixTests {
         mockMvc.perform(post("/api/super/users/" + superAdmin.getId() + "/reactivate")
                         .header("Authorization", "Bearer " + tokenSuperAdmin))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("Leaderboard & Result Release Access Matrix: 404 for toggle OFF, wrong role, unenrolled, archived-off, cross-tenant; 401 unauthenticated")
+    void testLeaderboardAndReleaseAccessMatrix() throws Exception {
+        String tokenTeacherA2 = jwtService.generateToken(teacherA2);
+        String tokenTeacherB1 = jwtService.generateToken(teacherB1);
+        String tokenStudentA2 = jwtService.generateToken(studentA2);
+        String tokenStudentB1 = jwtService.generateToken(studentB1);
+        User superAdmin = userRepository.findByEmail("superadmin@learningpal.edu").orElseGet(() ->
+                userRepository.save(new User("Super Admin", "superadmin@learningpal.edu",
+                        passwordEncoder.encode("pass"), Role.SUPER_ADMIN, UserStatus.ACTIVE, null)));
+        String tokenSuperAdmin = jwtService.generateToken(superAdmin);
+
+        String studentLbUrl = "/api/student/classes/" + classA1.getId() + "/assessments/" + assessment.getId() + "/leaderboard";
+        String teacherLbUrl = "/api/teacher/classes/" + classA1.getId() + "/assessments/" + assessment.getId() + "/leaderboard";
+        String teacherReleaseUrl = "/api/teacher/classes/" + classA1.getId() + "/assessments/" + assessment.getId() + "/release-results";
+
+        // 1. Default setting (no custom row -> showLeaderboard is OFF): enrolled student gets 404
+        mockMvc.perform(get(studentLbUrl).header("Authorization", "Bearer " + tokenStudentA1))
+                .andExpect(status().isNotFound());
+
+        // 2. Explicit setting with showLeaderboard = false -> still 404 for enrolled student
+        ClassAssessmentSetting setting = new ClassAssessmentSetting(classA1, assessment, null, null, true, false);
+        setting.setShowLeaderboard(false);
+        setting = classAssessmentSettingRepository.save(setting);
+
+        mockMvc.perform(get(studentLbUrl).header("Authorization", "Bearer " + tokenStudentA1))
+                .andExpect(status().isNotFound());
+
+        // 3. Toggle ON -> enrolled student gets 200 OK
+        setting.setShowLeaderboard(true);
+        classAssessmentSettingRepository.save(setting);
+
+        mockMvc.perform(get(studentLbUrl).header("Authorization", "Bearer " + tokenStudentA1))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.showLeaderboard", is(true)));
+
+        // 4. Owning teacher gets 200 OK on teacher leaderboard preview, 404 on student leaderboard
+        mockMvc.perform(get(teacherLbUrl).header("Authorization", "Bearer " + tokenTeacherA1))
+                .andExpect(status().isOk());
+        mockMvc.perform(get(studentLbUrl).header("Authorization", "Bearer " + tokenTeacherA1))
+                .andExpect(status().isNotFound());
+
+        // 5. Unenrolled student (same inst), cross-institution student, foreign teachers, ADMIN, SUPER_ADMIN -> ALL 404
+        for (String token : List.of(tokenStudentA2, tokenStudentB1, tokenTeacherA2, tokenTeacherB1, tokenAdminA, tokenSuperAdmin)) {
+            mockMvc.perform(get(studentLbUrl).header("Authorization", "Bearer " + token))
+                    .andExpect(status().isNotFound());
+            mockMvc.perform(get(teacherLbUrl).header("Authorization", "Bearer " + token))
+                    .andExpect(status().isNotFound());
+            mockMvc.perform(post(teacherReleaseUrl).header("Authorization", "Bearer " + token))
+                    .andExpect(status().isNotFound());
+        }
+
+        // Enrolled student calling teacher endpoints -> 404
+        mockMvc.perform(get(teacherLbUrl).header("Authorization", "Bearer " + tokenStudentA1))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(post(teacherReleaseUrl).header("Authorization", "Bearer " + tokenStudentA1))
+                .andExpect(status().isNotFound());
+
+        // 6. Archived class with toggle OFF -> enrolled student gets 404
+        ClassEntity archivedClass = new ClassEntity(instA, subject, teacherA1, "Archived Section", "ARC" + (System.nanoTime() % 1000));
+        archivedClass.setStatus(ClassStatus.ARCHIVED);
+        archivedClass = classEntityRepository.save(archivedClass);
+        enrollmentRepository.save(new Enrollment(studentA1, archivedClass));
+        ClassAssessmentSetting archivedSetting = new ClassAssessmentSetting(archivedClass, assessment, null, null, false, false);
+        archivedSetting.setShowLeaderboard(false);
+        classAssessmentSettingRepository.save(archivedSetting);
+
+        mockMvc.perform(get("/api/student/classes/" + archivedClass.getId() + "/assessments/" + assessment.getId() + "/leaderboard")
+                        .header("Authorization", "Bearer " + tokenStudentA1))
+                .andExpect(status().isNotFound());
+
+        // 7. Unauthenticated -> 401 Unauthorized
+        mockMvc.perform(get(studentLbUrl)).andExpect(status().isUnauthorized());
+        mockMvc.perform(get(teacherLbUrl)).andExpect(status().isUnauthorized());
+        mockMvc.perform(post(teacherReleaseUrl)).andExpect(status().isUnauthorized());
     }
 }

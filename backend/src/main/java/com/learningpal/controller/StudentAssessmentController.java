@@ -90,5 +90,16 @@ public class StudentAssessmentController {
             Principal principal) {
         return ResponseEntity.ok(studentAssessmentService.getAttemptResult(attemptId, principal.getName()));
     }
+
+    /**
+     * Retrieves the class-scoped assessment leaderboard for an enrolled student.
+     */
+    @GetMapping("/classes/{classId}/assessments/{assessmentId}/leaderboard")
+    public ResponseEntity<AssessmentLeaderboardDto> getClassAssessmentLeaderboard(
+            @PathVariable Long classId,
+            @PathVariable Long assessmentId,
+            Principal principal) {
+        return ResponseEntity.ok(studentAssessmentService.getClassAssessmentLeaderboard(classId, assessmentId, principal.getName()));
+    }
 }
 

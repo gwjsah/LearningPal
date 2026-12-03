@@ -35,6 +35,9 @@ public class StudentAssessmentService {
     private final AssessmentAccessRepository assessmentAccessRepository;
     private final QuestionAcceptedAnswerRepository acceptedAnswerRepository;
     private final AnswerRubricScoreRepository answerRubricScoreRepository;
+    private final ClassEntityRepository classEntityRepository;
+    private final AssessmentReleaseAndLeaderboardService releaseAndLeaderboardService;
+    private final TenantAccess tenantAccess;
 
     public StudentAssessmentService(
             AssessmentRepository assessmentRepository,
@@ -50,7 +53,10 @@ public class StudentAssessmentService {
             ClassAssessmentSettingRepository classAssessmentSettingRepository,
             AssessmentAccessRepository assessmentAccessRepository,
             QuestionAcceptedAnswerRepository acceptedAnswerRepository,
-            AnswerRubricScoreRepository answerRubricScoreRepository) {
+            AnswerRubricScoreRepository answerRubricScoreRepository,
+            ClassEntityRepository classEntityRepository,
+            AssessmentReleaseAndLeaderboardService releaseAndLeaderboardService,
+            TenantAccess tenantAccess) {
         this.assessmentRepository = assessmentRepository;
         this.assessmentQuestionRepository = assessmentQuestionRepository;
         this.attemptRepository = attemptRepository;
@@ -65,6 +71,9 @@ public class StudentAssessmentService {
         this.assessmentAccessRepository = assessmentAccessRepository;
         this.acceptedAnswerRepository = acceptedAnswerRepository;
         this.answerRubricScoreRepository = answerRubricScoreRepository;
+        this.classEntityRepository = classEntityRepository;
+        this.releaseAndLeaderboardService = releaseAndLeaderboardService;
+        this.tenantAccess = tenantAccess;
     }
 
     /**
@@ -135,7 +144,7 @@ public class StudentAssessmentService {
 
     private List<StudentAssessmentDto> mapToAssessmentDtos(User student, List<Assessment> assessments) {
         List<StudentAssessmentDto> list = new ArrayList<>();
-        Instant now = Instant.now();
+        Instant now = releaseAndLeaderboardService.nowUtc();
 
         for (Assessment a : assessments) {
             long count = assessmentQuestionRepository.countByAssessmentId(a.getId());
@@ -149,7 +158,15 @@ public class StudentAssessmentService {
                     .orElse(allAttempts);
             Attempt latest = attempts.isEmpty() ? null : attempts.get(0);
 
-            ClassAssessmentSetting setting = activeClassOpt.flatMap(cls -> classAssessmentSettingRepository.findByClassEntityAndAssessment(cls, a)).orElse(null);
+            // Resolve classId even for archived classes so held results never leak after archiving
+            Long resolvedClassId = activeClassOpt.map(ClassEntity::getId)
+                    .orElseGet(() -> (latest != null && latest.getClassId() != null)
+                            ? latest.getClassId()
+                            : enrollmentRepository.findClassIdByStudentAndSubject(student, a.getSubject()).orElse(null));
+
+            ClassAssessmentSetting setting = resolvedClassId != null
+                    ? classAssessmentSettingRepository.findByClassEntityIdAndAssessmentId(resolvedClassId, a.getId()).orElse(null)
+                    : null;
             AssessmentAccess access = activeClassOpt.flatMap(cls -> assessmentAccessRepository.findByAssessmentAndStudent(a, student)
                     .filter(acc -> isAccessValidForClass(acc, cls))).orElse(null);
 
@@ -190,7 +207,13 @@ public class StudentAssessmentService {
                 canStart = false;
             }
 
-            boolean awaitingGrading = latest != null
+            boolean resultsReleased = resolvedClassId == null
+                    || releaseAndLeaderboardService.isResultsReleased(setting, resolvedClassId, a.getId(), now);
+            boolean showLeaderboard = setting != null && setting.isShowLeaderboard();
+            boolean hideScore = latest != null && latest.getStatus() == AttemptStatus.SUBMITTED && !resultsReleased;
+
+            boolean awaitingGrading = !hideScore
+                    && latest != null
                     && latest.getStatus() == AttemptStatus.SUBMITTED
                     && answerRepository.findByAttempt(latest).stream()
                             .anyMatch(ans -> ans.getQuestion().getType() == QuestionType.ESSAY && ans.getFinalScore() == null);
@@ -202,8 +225,8 @@ public class StudentAssessmentService {
                     a.getSubject().getName(),
                     (int) count,
                     latest != null ? latest.getStatus().name() : null,
-                    latest != null ? latest.getTotalScore() : null,
-                    latest != null ? latest.getMaxScore() : null,
+                    (latest != null && !hideScore) ? latest.getTotalScore() : null,
+                    (latest != null && !hideScore) ? latest.getMaxScore() : null,
                     latest != null ? latest.getId() : null,
                     latest != null ? latest.getSubmittedAt() : null,
                     accessStatus,
@@ -211,7 +234,9 @@ public class StudentAssessmentService {
                     canStart,
                     awaitingGrading,
                     availableFrom,
-                    availableUntil
+                    availableUntil,
+                    resultsReleased,
+                    showLeaderboard
             ));
         }
         return list;
@@ -476,14 +501,22 @@ public class StudentAssessmentService {
 
         gradingService.gradeAndSubmit(attempt, request.answers());
 
-        // Automatically update topic mastery & diagnostic gap analysis for this class
-        if (attempt.getClassId() != null) {
-            gapAnalysisService.recalculateForStudentInClass(student.getId(), attempt.getClassId());
-        } else {
-            gapAnalysisService.recalculateForStudent(student.getId());
+        boolean resultsReleased = attempt.getClassId() == null
+                || releaseAndLeaderboardService.isResultsReleased(attempt.getClassId(), assessment.getId());
+
+        // Automatically update topic mastery & diagnostic gap analysis ONLY when results are released
+        if (resultsReleased) {
+            if (attempt.getClassId() != null) {
+                gapAnalysisService.recalculateForStudentInClass(student.getId(), attempt.getClassId());
+            } else {
+                gapAnalysisService.recalculateForStudent(student.getId());
+            }
         }
 
-        return new SubmitAttemptResponse(attempt.getId(), "Attempt submitted and graded successfully.");
+        String msg = resultsReleased
+                ? "Attempt submitted and graded successfully."
+                : "Attempt submitted. Results are sealed until released by your teacher.";
+        return new SubmitAttemptResponse(attempt.getId(), msg, resultsReleased);
     }
 
     /**
@@ -507,6 +540,34 @@ public class StudentAssessmentService {
 
         if (attempt.getStatus() != AttemptStatus.SUBMITTED) {
             throw new BadRequestException("Assessment attempt is still in progress.");
+        }
+
+        ClassAssessmentSetting setting = attempt.getClassId() != null
+                ? classAssessmentSettingRepository
+                        .findByClassEntityIdAndAssessmentId(attempt.getClassId(), attempt.getAssessment().getId())
+                        .orElse(null)
+                : null;
+        boolean resultsReleased = attempt.getClassId() == null
+                || releaseAndLeaderboardService.isResultsReleased(
+                        setting, attempt.getClassId(), attempt.getAssessment().getId(), releaseAndLeaderboardService.nowUtc());
+        boolean showLeaderboard = setting != null && setting.isShowLeaderboard();
+
+        if (!resultsReleased) {
+            return new AttemptResultDto(
+                    attempt.getId(),
+                    attempt.getAssessment().getId(),
+                    attempt.getAssessment().getTitle(),
+                    null,
+                    null,
+                    null,
+                    attempt.getSubmittedAt(),
+                    List.of(),
+                    List.of(),
+                    false,
+                    0,
+                    false,
+                    showLeaderboard
+            );
         }
 
         List<Answer> answers = answerRepository.findByAttempt(attempt);
@@ -622,8 +683,51 @@ public class StudentAssessmentService {
                 topicBreakdowns,
                 questionReviews,
                 ungradedEssayCount > 0,
-                ungradedEssayCount
+                ungradedEssayCount,
+                true,
+                showLeaderboard
         );
+    }
+
+    /**
+     * Retrieves the class-scoped assessment leaderboard for an enrolled active student.
+     * Enforces zero-leakage 404 for wrong role, cross-institution, unenrolled student,
+     * unknown assessment, or when the teacher toggle showLeaderboard is OFF.
+     */
+    @Transactional
+    public AssessmentLeaderboardDto getClassAssessmentLeaderboard(Long classId, Long assessmentId, String studentEmail) {
+        User student = userRepository.findByEmail(studentEmail.trim().toLowerCase(Locale.ROOT))
+                .orElseThrow(() -> new ResourceNotFoundException("Resource not found"));
+        if (student.getRole() != Role.STUDENT || student.getStatus() != UserStatus.ACTIVE) {
+            throw new ResourceNotFoundException("Resource not found");
+        }
+
+        ClassEntity cls = classEntityRepository.findById(classId)
+                .orElseThrow(() -> new ResourceNotFoundException("Resource not found"));
+
+        tenantAccess.requireSameInstitution(student, cls.getInstitution());
+
+        if (!enrollmentRepository.existsByStudentAndClassEntity(student, cls)) {
+            throw new ResourceNotFoundException("Resource not found");
+        }
+
+        Assessment assessment = assessmentRepository.findById(assessmentId)
+                .filter(a -> a.getStatus() == AssessmentStatus.PUBLISHED)
+                .filter(a -> cls.getSubject() != null && a.getSubject() != null
+                        && a.getSubject().getId().equals(cls.getSubject().getId()))
+                .orElseThrow(() -> new ResourceNotFoundException("Resource not found"));
+
+        // When teacher toggle is OFF, leaderboard does not exist for students (404)
+        ClassAssessmentSetting setting = classAssessmentSettingRepository
+                .findByClassEntityAndAssessment(cls, assessment)
+                .orElse(null);
+        if (setting == null || !setting.isShowLeaderboard()) {
+            throw new ResourceNotFoundException("Resource not found");
+        }
+
+        gapAnalysisService.materializeDueScheduledReleasesForClass(cls.getId());
+
+        return releaseAndLeaderboardService.buildClassLeaderboard(cls, assessment, student.getId(), true);
     }
 
     private boolean isAccessValidForClass(AssessmentAccess access, ClassEntity cls) {
