@@ -37,6 +37,8 @@ public class GapAnalysisService {
     private final EnrollmentRepository enrollmentRepository;
     private final FeedbackRatingRepository feedbackRatingRepository;
     private final ClassEntityRepository classEntityRepository;
+    private final ClassAssessmentSettingRepository classAssessmentSettingRepository;
+    private final AssessmentReleaseAndLeaderboardService releaseAndLeaderboardService;
 
     @Value("${app.analysis.strength-threshold:80.0}")
     private double strengthThreshold;
@@ -59,7 +61,9 @@ public class GapAnalysisService {
             SubjectRepository subjectRepository,
             EnrollmentRepository enrollmentRepository,
             FeedbackRatingRepository feedbackRatingRepository,
-            ClassEntityRepository classEntityRepository) {
+            ClassEntityRepository classEntityRepository,
+            ClassAssessmentSettingRepository classAssessmentSettingRepository,
+            AssessmentReleaseAndLeaderboardService releaseAndLeaderboardService) {
         this.userRepository = userRepository;
         this.topicRepository = topicRepository;
         this.attemptRepository = attemptRepository;
@@ -72,6 +76,8 @@ public class GapAnalysisService {
         this.enrollmentRepository = enrollmentRepository;
         this.feedbackRatingRepository = feedbackRatingRepository;
         this.classEntityRepository = classEntityRepository;
+        this.classAssessmentSettingRepository = classAssessmentSettingRepository;
+        this.releaseAndLeaderboardService = releaseAndLeaderboardService;
     }
 
     /**
@@ -180,9 +186,48 @@ public class GapAnalysisService {
     }
 
     /**
+     * Lazily and idempotently materializes any SCHEDULED releases whose UTC timestamp has passed
+     * (and have 0 ungraded essays) for a single class, recalculating StudentTopicMastery once via
+     * the canonical class-scoped recalculation path without ever touching finalScore.
+     */
+    @Transactional
+    public int materializeDueScheduledReleasesForClass(Long classId) {
+        if (classId == null) {
+            return 0;
+        }
+        Instant now = releaseAndLeaderboardService.nowUtc();
+        List<ClassAssessmentSetting> dueSettings =
+                classAssessmentSettingRepository.findPendingScheduledReleasesForClass(classId, now);
+        if (dueSettings.isEmpty()) {
+            return 0;
+        }
+
+        Set<Long> studentIdsToRecalculate = new LinkedHashSet<>();
+        for (ClassAssessmentSetting setting : dueSettings) {
+            if (setting.getAssessment() == null) {
+                continue;
+            }
+            Long assessmentId = setting.getAssessment().getId();
+            // Respect the hard essay guard: keep held while any submitted essay remains ungraded
+            if (releaseAndLeaderboardService.countUngradedEssaysInClass(classId, assessmentId) > 0) {
+                continue;
+            }
+            setting.setResultsReleased(true);
+            classAssessmentSettingRepository.save(setting);
+            studentIdsToRecalculate.addAll(
+                    attemptRepository.findDistinctSubmittedStudentIdsByClassIdAndAssessmentId(classId, assessmentId));
+        }
+
+        for (Long studentId : studentIdsToRecalculate) {
+            recalculateForStudentInClass(studentId, classId);
+        }
+        return studentIdsToRecalculate.size();
+    }
+
+    /**
      * Retrieves overall student progress for a specific classroom.
      */
-    @Transactional(readOnly = true)
+    @Transactional
     public StudentProgressResponseDto getStudentProgressForClass(Long classId, String studentEmail) {
         User student = userRepository.findByEmail(studentEmail)
                 .orElseThrow(() -> new ResourceNotFoundException("Student not found: " + studentEmail));
@@ -193,6 +238,8 @@ public class GapAnalysisService {
         if (!enrollmentRepository.existsByStudentAndClassEntity(student, classroom)) {
             throw new ResourceNotFoundException("Resource not found");
         }
+
+        materializeDueScheduledReleasesForClass(classId);
 
         List<Topic> topics;
         if (classroom.getSubject() != null) {
@@ -207,7 +254,7 @@ public class GapAnalysisService {
     /**
      * Retrieves student progress scoped strictly to subjects in the student's institution-matched enrollments.
      */
-    @Transactional(readOnly = true)
+    @Transactional
     public StudentProgressResponseDto getStudentProgress(String studentEmail) {
         User student = userRepository.findByEmail(studentEmail)
                 .orElseThrow(() -> new ResourceNotFoundException("Student not found: " + studentEmail));
@@ -217,6 +264,7 @@ public class GapAnalysisService {
             if (e.getClassEntity() != null && e.getClassEntity().getSubject() != null) {
                 Subject subj = e.getClassEntity().getSubject();
                 if (isSubjectVisibleToStudent(subj, student)) {
+                    materializeDueScheduledReleasesForClass(e.getClassEntity().getId());
                     enrolledSubjects.putIfAbsent(subj.getId(), subj);
                 }
             }
@@ -244,7 +292,7 @@ public class GapAnalysisService {
      * Retrieves curriculum topic mastery scoped to a specific subject after verifying enrollment.
      * Resolves the student's active class for that subject if present.
      */
-    @Transactional(readOnly = true)
+    @Transactional
     public StudentProgressResponseDto getStudentProgressForSubject(Long subjectId, String studentEmail) {
         User student = userRepository.findByEmail(studentEmail)
                 .orElseThrow(() -> new ResourceNotFoundException("Student not found: " + studentEmail));
@@ -268,6 +316,10 @@ public class GapAnalysisService {
                 activeClass = e.getClassEntity();
                 break;
             }
+        }
+
+        if (activeClass != null) {
+            materializeDueScheduledReleasesForClass(activeClass.getId());
         }
 
         List<Topic> topics = topicRepository.findBySubjectOrderByDisplayOrderAsc(subject);
@@ -349,7 +401,7 @@ public class GapAnalysisService {
     /**
      * Retrieves detailed mastery, answer history, personalized feedback, and recommended resources for a single topic in a classroom.
      */
-    @Transactional(readOnly = true)
+    @Transactional
     public TopicProgressDetailDto getTopicProgressDetailForClass(Long classId, Long topicId, String studentEmail) {
         User student = userRepository.findByEmail(studentEmail)
                 .orElseThrow(() -> new ResourceNotFoundException("Student not found: " + studentEmail));
@@ -369,6 +421,8 @@ public class GapAnalysisService {
             throw new ResourceNotFoundException("Resource not found");
         }
 
+        materializeDueScheduledReleasesForClass(classId);
+
         StudentTopicMastery mastery = studentTopicMasteryRepository
                 .findByStudentAndClassroomAndTopic(student, classroom, topic)
                 .orElse(null);
@@ -387,6 +441,10 @@ public class GapAnalysisService {
         List<StudentAnswerHistoryDto> history = new ArrayList<>();
 
         for (Answer a : answers) {
+            if (a.getAttempt() != null && a.getAttempt().getAssessment() != null
+                    && !releaseAndLeaderboardService.isResultsReleased(classId, a.getAttempt().getAssessment().getId())) {
+                continue;
+            }
             Question q = a.getQuestion();
             if (q.getType() == QuestionType.ESSAY && a.getFinalScore() == null) {
                 continue;
@@ -485,7 +543,7 @@ public class GapAnalysisService {
     /**
      * Backward-compatible overload: resolves student's active class for the topic's subject.
      */
-    @Transactional(readOnly = true)
+    @Transactional
     public TopicProgressDetailDto getTopicProgressDetail(Long topicId, String studentEmail) {
         User student = userRepository.findByEmail(studentEmail)
                 .orElseThrow(() -> new ResourceNotFoundException("Student not found: " + studentEmail));
@@ -537,6 +595,10 @@ public class GapAnalysisService {
         List<Answer> answers = answerRepository.findStudentTopicAnswers(student, topic, AttemptStatus.SUBMITTED);
         List<StudentAnswerHistoryDto> history = new ArrayList<>();
         for (Answer a : answers) {
+            if (a.getAttempt() != null && a.getAttempt().getAssessment() != null
+                    && !releaseAndLeaderboardService.isResultsReleased(a.getAttempt().getClassId(), a.getAttempt().getAssessment().getId())) {
+                continue;
+            }
             Question q = a.getQuestion();
             if (q.getType() == QuestionType.ESSAY && a.getFinalScore() == null) {
                 continue;
@@ -587,6 +649,9 @@ public class GapAnalysisService {
 
         for (Attempt attempt : submittedAttempts) {
             Assessment assessment = attempt.getAssessment();
+            if (assessment != null && !releaseAndLeaderboardService.isResultsReleased(attempt.getClassId(), assessment.getId())) {
+                continue;
+            }
             List<AssessmentQuestion> assessmentQuestions =
                     assessmentQuestionRepository.findByAssessmentOrderByPositionAsc(assessment);
 
@@ -690,6 +755,9 @@ public class GapAnalysisService {
 
         for (Attempt attempt : submittedAttempts) {
             Assessment assessment = attempt.getAssessment();
+            if (assessment != null && !releaseAndLeaderboardService.isResultsReleased(attempt.getClassId(), assessment.getId())) {
+                continue;
+            }
             List<AssessmentQuestion> assessmentQuestions =
                     assessmentQuestionRepository.findByAssessmentOrderByPositionAsc(assessment);
 

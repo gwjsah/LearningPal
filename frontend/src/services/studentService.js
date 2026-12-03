@@ -102,6 +102,12 @@ export const studentService = {
   getAttemptResult: (attemptId) => apiRequest(`/student/attempts/${attemptId}/result`),
 
   /**
+   * Retrieves the class-scoped assessment leaderboard (Top 10 + current student's rank).
+   */
+  getClassAssessmentLeaderboard: (classId, assessmentId) =>
+    apiRequest(`/student/classes/${classId}/assessments/${assessmentId}/leaderboard`),
+
+  /**
    * Retrieves diagnostic gap analysis progress across all curriculum topics.
    */
   getProgress: () => apiRequest('/student/progress'),
