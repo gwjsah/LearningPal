@@ -37,5 +37,24 @@ public interface AttemptRepository extends JpaRepository<Attempt, Long> {
             "SELECT COUNT(a) > 0 FROM Attempt a " +
             "WHERE EXISTS (SELECT 1 FROM AssessmentQuestion aq WHERE aq.assessment = a.assessment AND aq.question = :question)")
     boolean existsAttemptReferencingQuestion(@org.springframework.data.repository.query.Param("question") com.learningpal.entity.Question question);
+
+    @org.springframework.data.jpa.repository.Query(
+            "SELECT a FROM Attempt a JOIN FETCH a.student " +
+            "WHERE a.classId = :classId AND a.assessment.id = :assessmentId " +
+            "AND a.status = com.learningpal.entity.AttemptStatus.SUBMITTED " +
+            "ORDER BY a.attemptNumber ASC, a.submittedAt ASC, a.id ASC")
+    List<Attempt> findSubmittedByClassIdAndAssessmentIdWithStudent(
+            @org.springframework.data.repository.query.Param("classId") Long classId,
+            @org.springframework.data.repository.query.Param("assessmentId") Long assessmentId
+    );
+
+    @org.springframework.data.jpa.repository.Query(
+            "SELECT DISTINCT a.student.id FROM Attempt a " +
+            "WHERE a.classId = :classId AND a.assessment.id = :assessmentId " +
+            "AND a.status = com.learningpal.entity.AttemptStatus.SUBMITTED")
+    List<Long> findDistinctSubmittedStudentIdsByClassIdAndAssessmentId(
+            @org.springframework.data.repository.query.Param("classId") Long classId,
+            @org.springframework.data.repository.query.Param("assessmentId") Long assessmentId
+    );
 }
 

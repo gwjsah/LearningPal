@@ -23,6 +23,8 @@ import {
   Download,
   FileText,
   Loader2,
+  Trophy,
+  Lock,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { studentService } from '../services/studentService';
@@ -724,8 +726,9 @@ export default function SubjectDashboard() {
                     ) : (
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         {completedQuizzes.map((quiz) => {
+                          const isSealed = quiz.resultsReleased === false;
                           const scorePercent =
-                            quiz.latestAttemptMaxScore > 0
+                            !isSealed && quiz.latestAttemptMaxScore > 0
                               ? Math.round((quiz.latestAttemptScore / quiz.latestAttemptMaxScore) * 100)
                               : null;
                           const isDiag = quiz.title.toLowerCase().includes('diagnostic');
@@ -748,18 +751,25 @@ export default function SubjectDashboard() {
                                   >
                                     {isDiag ? 'Diagnostic Battery' : 'Topic Check'}
                                   </span>
-                                  {scorePercent !== null && (
-                                    <span
-                                      className={`px-2 py-0.5 rounded font-bold font-mono text-xs ${
-                                        scorePercent >= 80
-                                          ? 'bg-highlighter-mint text-ink'
-                                          : scorePercent >= 60
-                                          ? 'bg-highlighter-yellow text-ink'
-                                          : 'bg-redpen-soft dark:bg-red-950/60 text-redpen-dark dark:text-red-300'
-                                      }`}
-                                    >
-                                      {scorePercent}% ({quiz.latestAttemptScore} / {quiz.latestAttemptMaxScore})
+                                  {isSealed ? (
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded font-bold font-mono text-xs bg-highlighter-yellow/50 text-ink border border-ink/20">
+                                      <Lock className="w-3 h-3" />
+                                      <span>Results Sealed</span>
                                     </span>
+                                  ) : (
+                                    scorePercent !== null && (
+                                      <span
+                                        className={`px-2 py-0.5 rounded font-bold font-mono text-xs ${
+                                          scorePercent >= 80
+                                            ? 'bg-highlighter-mint text-ink'
+                                            : scorePercent >= 60
+                                            ? 'bg-highlighter-yellow text-ink'
+                                            : 'bg-redpen-soft dark:bg-red-950/60 text-redpen-dark dark:text-red-300'
+                                        }`}
+                                      >
+                                        {scorePercent}% ({quiz.latestAttemptScore} / {quiz.latestAttemptMaxScore})
+                                      </span>
+                                    )
                                   )}
                                 </div>
                                 <h4 className="font-bold text-base sm:text-lg text-ink dark:text-chalkboard-chalk leading-snug">
@@ -770,7 +780,7 @@ export default function SubjectDashboard() {
                                 </p>
                               </div>
 
-                              <div className="pt-3 border-t border-ink/10 dark:border-chalkboard-borderSubtle flex items-center gap-2">
+                              <div className="pt-3 border-t border-ink/10 dark:border-chalkboard-borderSubtle flex flex-wrap items-center gap-2">
                                 <Button
                                   variant="secondary"
                                   size="sm"
@@ -779,9 +789,32 @@ export default function SubjectDashboard() {
                                     navigate(getAttemptResultUrl(quiz.latestAttemptId))
                                   }
                                 >
-                                  <Award className="w-3.5 h-3.5 mr-1" />
-                                  <span>Review Mistakes</span>
+                                  {isSealed ? (
+                                    <>
+                                      <Lock className="w-3.5 h-3.5 mr-1" />
+                                      <span>View Status</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Award className="w-3.5 h-3.5 mr-1" />
+                                      <span>Review Mistakes</span>
+                                    </>
+                                  )}
                                 </Button>
+
+                                {!isSealed && quiz.showLeaderboard && (
+                                  <Button
+                                    variant="yellow"
+                                    size="sm"
+                                    className="font-bold"
+                                    onClick={() =>
+                                      navigate(`${getAttemptResultUrl(quiz.latestAttemptId)}?tab=leaderboard`)
+                                    }
+                                  >
+                                    <Trophy className="w-3.5 h-3.5 mr-1" />
+                                    <span>Leaderboard</span>
+                                  </Button>
+                                )}
 
                                 {!isArchived && quiz.canStart && (
                                   <Button

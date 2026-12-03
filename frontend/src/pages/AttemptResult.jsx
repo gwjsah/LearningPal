@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useParams, useNavigate, Link, useSearchParams } from 'react-router-dom';
 import {
   Award,
   CheckCircle2,
@@ -15,6 +15,8 @@ import {
   LayoutList,
   Square,
   BookOpen,
+  Lock,
+  Trophy,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { studentService } from '../services/studentService';
@@ -23,11 +25,15 @@ import {
   NotebookBackButton,
   NotebookCard,
   NotebookLoader,
+  NotebookTabs,
+  NotebookTabPanel,
   PortalShell,
 } from '../components/NotebookPrimitives';
 import { StatusBadge } from '../components/MasteryPrimitives';
 import { usePalMoment } from '../components/FloatingPal';
 import { evaluateAttemptPal, getPalProfile } from '../utils/palEngine';
+import PalAvatar from '../components/PalAvatar';
+import AssessmentLeaderboard from '../components/AssessmentLeaderboard';
 
 function renderFormattedText(text) {
   if (!text) return null;
@@ -314,6 +320,7 @@ function QuestionReviewCard({ q, questionNumber }) {
 
 export default function AttemptResult() {
   const { id, classId, subjectId } = useParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { user, logout } = useAuth();
   const navigate = useNavigate();
 
@@ -342,12 +349,34 @@ export default function AttemptResult() {
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [leaderboard, setLeaderboard] = useState(null);
+  const [leaderboardLoading, setLeaderboardLoading] = useState(false);
+  const [leaderboardError, setLeaderboardError] = useState('');
+
+  const [activeTab, setActiveTab] = useState(() =>
+    searchParams.get('tab') === 'leaderboard' ? 'leaderboard' : 'results'
+  );
 
   // Two-step flow: start on clean Performance Scorecard, enter Review Mode on CTA click
   const [isReviewing, setIsReviewing] = useState(false);
   const [reviewFilter, setReviewFilter] = useState('all'); // 'all' | 'incorrect' | 'awaiting'
   const [viewMode, setViewMode] = useState('single'); // 'single' | 'all'
   const [activeIndex, setActiveIndex] = useState(0);
+
+  const loadLeaderboard = async (assessmentIdToLoad) => {
+    if (!validClassId || !assessmentIdToLoad) return;
+    setLeaderboardLoading(true);
+    setLeaderboardError('');
+    try {
+      const lb = await studentService.getClassAssessmentLeaderboard(validClassId, assessmentIdToLoad);
+      setLeaderboard(lb);
+    } catch (err) {
+      setLeaderboard(null);
+      setLeaderboardError(err.message || 'Please try again in a moment.');
+    } finally {
+      setLeaderboardLoading(false);
+    }
+  };
 
   useEffect(() => {
     async function loadResult() {
@@ -356,6 +385,9 @@ export default function AttemptResult() {
       try {
         const data = await studentService.getAttemptResult(id);
         setResult(data);
+        if (data && data.resultsReleased !== false && data.showLeaderboard && validClassId && data.assessmentId) {
+          loadLeaderboard(data.assessmentId);
+        }
       } catch (err) {
         if (err.status === 401 || err.message?.includes('authentication is required')) {
           logout();
@@ -368,7 +400,7 @@ export default function AttemptResult() {
       }
     }
     loadResult();
-  }, [id]);
+  }, [id, validClassId]);
 
   const indexedReviews = useMemo(() => {
     if (!result?.questionReviews) return [];
@@ -458,7 +490,7 @@ export default function AttemptResult() {
     : progressUrl;
 
   usePalMoment(
-    !loading && !error && result
+    !loading && !error && result && result.resultsReleased !== false
       ? {
           key: `attempt-${result.attemptId}-${palState.mood}`,
           onceKey: `attempt_${result.attemptId}`,
@@ -521,6 +553,84 @@ export default function AttemptResult() {
     ? 'Return to Subject Dashboard'
     : 'Return to My Desk';
 
+  const handleSelectTab = (tab) => {
+    setActiveTab(tab);
+    if (tab === 'leaderboard') {
+      setIsReviewing(false);
+      setSearchParams({ tab: 'leaderboard' }, { replace: true });
+    } else {
+      setSearchParams({}, { replace: true });
+    }
+  };
+
+  // Sealed / Held results screen (scores, answers, mastery, and leaderboard are all withheld)
+  if (result.resultsReleased === false) {
+    return (
+      <PortalShell
+        portalSubtitle="Student Diagnostic Review"
+        user={user}
+        onLogout={logout}
+        badgeIcon={Lock}
+        badgeLabel="Results Sealed"
+        badgeColorClass="bg-highlighter-yellow text-ink"
+        title={result.assessmentTitle}
+        subtitle={`Attempt submitted on ${
+          result.submittedAt
+            ? new Date(result.submittedAt).toLocaleDateString('en-US', {
+                month: 'short',
+                day: 'numeric',
+                year: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit',
+              })
+            : 'Recent'
+        }`}
+      >
+        <div className="w-full space-y-6 pb-12">
+          <div className="flex flex-wrap items-center justify-between gap-3 text-xs font-mono">
+            <NotebookBackButton to={workspaceUrl} label={workspaceLabel} />
+          </div>
+
+          <NotebookCard ruled marginLine lifted className="max-w-2xl mx-auto bg-paper-card dark:bg-chalkboard-card">
+            <div className="py-8 px-2 sm:px-6 text-center space-y-5">
+              <div className="flex justify-center">
+                <PalAvatar
+                  style={pal.style}
+                  color={pal.color}
+                  accessory={pal.accessory}
+                  mood="waiting"
+                  size={104}
+                  label={`${pal.name} keeping your test booklet sealed`}
+                />
+              </div>
+
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-highlighter-yellow/40 border border-ink/20 text-xs font-mono font-bold text-ink">
+                <Lock className="w-3.5 h-3.5" />
+                <span>Test Booklet Sealed</span>
+              </div>
+
+              <h2 className="text-2xl sm:text-3xl font-extrabold text-ink dark:text-chalkboard-chalk tracking-tight">
+                Pencils down! {pal.name} sealed your test booklet.
+              </h2>
+
+              <p className="text-sm sm:text-base text-ink-muted dark:text-chalkboard-muted max-w-md mx-auto leading-relaxed">
+                Your submission is safely recorded. Your score, question-by-question review, and topic mastery updates will unlock as soon as your teacher releases the results.
+              </p>
+
+              <div className="pt-2">
+                <Button variant="primary" onClick={() => navigate(workspaceUrl)}>
+                  <ArrowLeft className="w-4 h-4 mr-1.5" />
+                  {workspaceLabel}
+                </Button>
+              </div>
+            </div>
+          </NotebookCard>
+        </div>
+      </PortalShell>
+    );
+  }
+
+  const canShowLeaderboardTab = Boolean(result.showLeaderboard && validClassId);
   const activeQuestion = filteredReviews[activeIndex] || null;
 
   return (
@@ -545,7 +655,7 @@ export default function AttemptResult() {
       }`}
     >
       <div className="w-full space-y-6 pb-12">
-        {/* Top Bar: Back */}
+        {/* Top Bar: Back + Optional Class Leaderboard Tab */}
         <div className="flex flex-wrap items-center justify-between gap-3 text-xs font-mono">
           {isReviewing ? (
             <NotebookBackButton
@@ -555,9 +665,31 @@ export default function AttemptResult() {
           ) : (
             <NotebookBackButton to={workspaceUrl} label={workspaceLabel} />
           )}
+
+          {canShowLeaderboardTab && (
+            <NotebookTabs
+              ariaLabel="Assessment result sections"
+              activeTab={activeTab === 'leaderboard' ? 'leaderboard' : 'results'}
+              onTabChange={handleSelectTab}
+              tabs={[
+                { id: 'results', label: 'My Results', icon: Award },
+                { id: 'leaderboard', label: 'Class Leaderboard', icon: Trophy },
+              ]}
+            />
+          )}
         </div>
 
-        {!isReviewing ? (
+        {canShowLeaderboardTab && activeTab === 'leaderboard' ? (
+          <NotebookTabPanel id="leaderboard" activeTab="leaderboard">
+            <AssessmentLeaderboard
+              leaderboard={leaderboard}
+              viewerUser={user}
+              loading={leaderboardLoading}
+              error={leaderboardError}
+              onRetry={() => loadLeaderboard(result.assessmentId)}
+            />
+          </NotebookTabPanel>
+        ) : !isReviewing ? (
           /* ================================================================
              STEP 1: CLEAN PERFORMANCE SCORECARD
              ================================================================ */

@@ -14,9 +14,14 @@ import {
   ShieldAlert,
   ShieldCheck,
   Lock,
+  Unlock,
+  Trophy,
+  Send,
+  AlertTriangle,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { teacherService } from '../services/teacherService';
+import AssessmentLeaderboard from '../components/AssessmentLeaderboard';
 import {
   PortalShell,
   NotebookCard,
@@ -74,8 +79,74 @@ export default function TeacherAssessmentSubmissions() {
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
+  const [releasing, setReleasing] = useState(false);
+  const [releaseError, setReleaseError] = useState('');
+  const [releaseSuccess, setReleaseSuccess] = useState('');
+  const [showUngradedGuardModal, setShowUngradedGuardModal] = useState(false);
+
+  const [showLeaderboardPreview, setShowLeaderboardPreview] = useState(false);
+  const [leaderboardData, setLeaderboardData] = useState(null);
+  const [leaderboardLoading, setLeaderboardLoading] = useState(false);
+  const [leaderboardError, setLeaderboardError] = useState('');
+
   const backToAssessmentsUrl = `/teacher/classes/${classId}?tab=assessments`;
   const selfUrl = `/teacher/classes/${classId}/assessments/${assessmentId}/submissions`;
+
+  const reloadSubmissions = async () => {
+    const res = await teacherService.getAssessmentSubmissions(classId, assessmentId);
+    setData(res);
+    return res;
+  };
+
+  const loadLeaderboardPreview = async () => {
+    setLeaderboardLoading(true);
+    setLeaderboardError('');
+    try {
+      const lb = await teacherService.getClassAssessmentLeaderboard(classId, assessmentId);
+      setLeaderboardData(lb);
+    } catch (err) {
+      setLeaderboardData(null);
+      setLeaderboardError(err.message || 'Could not load leaderboard preview.');
+    } finally {
+      setLeaderboardLoading(false);
+    }
+  };
+
+  const handleToggleLeaderboardPreview = async () => {
+    const next = !showLeaderboardPreview;
+    setShowLeaderboardPreview(next);
+    if (next) {
+      loadLeaderboardPreview();
+    }
+  };
+
+  const handleReleaseResultsClick = async () => {
+    if (!data) return;
+    setReleaseError('');
+    setReleaseSuccess('');
+
+    // Hard guard: block release if any submitted essays remain ungraded
+    if (data.needsGradingCount > 0) {
+      setShowUngradedGuardModal(true);
+      return;
+    }
+
+    setReleasing(true);
+    try {
+      await teacherService.releaseAssessmentResults(classId, assessmentId);
+      await reloadSubmissions();
+      if (showLeaderboardPreview) {
+        const lb = await teacherService.getClassAssessmentLeaderboard(classId, assessmentId);
+        setLeaderboardData(lb);
+      }
+      setReleaseSuccess('Results released! Students can now view their scores, feedback, and class leaderboard.');
+      setTimeout(() => setReleaseSuccess(''), 5000);
+    } catch (err) {
+      setReleaseError(err.message || 'Failed to release results.');
+    } finally {
+      setReleasing(false);
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -197,6 +268,165 @@ export default function TeacherAssessmentSubmissions() {
       {/* Main Content */}
       {!loading && !error && data && (
         <>
+          {/* Result Release & Leaderboard Controls Banner */}
+          {(data.resultReleaseMode !== 'IMMEDIATE' || data.showLeaderboard || !data.resultsReleased) && (
+            <div className="rounded-2xl border-2 border-ink dark:border-chalkboard-border bg-paper-card dark:bg-chalkboard-card p-4 shadow-notebook-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div
+                  className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
+                    data.resultsReleased
+                      ? 'bg-highlighter-mint/40 border-ink/20 text-ink'
+                      : 'bg-highlighter-yellow/50 border-ink/20 text-ink'
+                  }`}
+                >
+                  {data.resultsReleased ? (
+                    <Unlock className="w-5 h-5" aria-hidden="true" />
+                  ) : (
+                    <Lock className="w-5 h-5" aria-hidden="true" />
+                  )}
+                </div>
+                <div className="space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold text-sm text-ink dark:text-chalkboard-chalk">
+                      {data.resultsReleased ? 'Results Released to Students' : 'Results Currently Sealed'}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full text-[11px] font-mono font-bold border border-ink/20 bg-paper-warm dark:bg-chalkboard-surface text-ink-muted dark:text-chalkboard-muted">
+                      {data.resultReleaseMode === 'SCHEDULED'
+                        ? 'Scheduled Release'
+                        : data.resultReleaseMode === 'MANUAL_HOLD'
+                        ? 'Manual Hold'
+                        : 'Immediate'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-ink-muted dark:text-chalkboard-muted">
+                    {data.resultsReleased
+                      ? 'Students can view their scores, question reviews, and updated topic mastery.'
+                      : data.resultReleaseMode === 'SCHEDULED' && data.resultsReleaseAt
+                      ? data.needsGradingCount > 0 && new Date(data.resultsReleaseAt).getTime() <= Date.now()
+                        ? `Scheduled release time (${formatDateTime(data.resultsReleaseAt)}) has passed, but release is held until all ${data.needsGradingCount} ungraded essay submission(s) are graded.`
+                        : `Scheduled to release on ${formatDateTime(data.resultsReleaseAt)} (provided all essays are graded).`
+                      : 'Scores, reviews, leaderboard, and topic mastery updates are hidden until you release results.'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {data.showLeaderboard && (
+                  <Button
+                    type="button"
+                    variant={showLeaderboardPreview ? 'yellow' : 'secondary'}
+                    size="sm"
+                    onClick={handleToggleLeaderboardPreview}
+                  >
+                    <Trophy className="w-4 h-4 mr-1.5" />
+                    <span>{showLeaderboardPreview ? 'Hide Leaderboard' : 'Leaderboard Preview'}</span>
+                  </Button>
+                )}
+
+                {!data.resultsReleased && (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    disabled={releasing}
+                    onClick={handleReleaseResultsClick}
+                  >
+                    <Send className="w-4 h-4 mr-1.5" />
+                    <span>{releasing ? 'Releasing…' : 'Release Results'}</span>
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {releaseError && (
+            <div
+              role="alert"
+              className="p-3.5 rounded-xl bg-redpen-soft dark:bg-red-950/60 border-2 border-redpen/40 text-redpen-dark dark:text-red-300 text-xs font-mono flex items-center gap-2"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{releaseError}</span>
+            </div>
+          )}
+
+          {releaseSuccess && (
+            <div
+              role="status"
+              className="p-3.5 rounded-xl bg-highlighter-mintSoft dark:bg-emerald-950/50 border-2 border-emerald-600/40 text-emerald-900 dark:text-emerald-200 text-xs font-mono flex items-center gap-2"
+            >
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>{releaseSuccess}</span>
+            </div>
+          )}
+
+          {/* Teacher Live Leaderboard Preview Panel */}
+          {showLeaderboardPreview && data.showLeaderboard && (
+            <AssessmentLeaderboard
+              leaderboard={leaderboardData}
+              loading={leaderboardLoading}
+              error={leaderboardError}
+              onRetry={loadLeaderboardPreview}
+              isTeacherPreview
+            />
+          )}
+
+          {/* Ungraded Essays Hard-Guard Modal */}
+          {showUngradedGuardModal && (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="ungraded-guard-title"
+              className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink/60 backdrop-blur-xs"
+            >
+              <div className="w-full max-w-md bg-paper-card dark:bg-chalkboard-card border-2 border-ink dark:border-chalkboard-border rounded-2xl p-6 shadow-notebook space-y-4">
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-highlighter-yellow/60 border border-ink/20 flex items-center justify-center shrink-0">
+                    <AlertTriangle className="w-5 h-5 text-ink" />
+                  </div>
+                  <div className="space-y-1">
+                    <h3
+                      id="ungraded-guard-title"
+                      className="text-lg font-extrabold text-ink dark:text-chalkboard-chalk tracking-tight"
+                    >
+                      Ungraded Essays Remaining
+                    </h3>
+                    <p className="text-sm text-ink-muted dark:text-chalkboard-muted leading-relaxed">
+                      There {data.needsGradingCount === 1 ? 'is' : 'are'}{' '}
+                      <strong className="text-ink dark:text-chalkboard-chalk">
+                        {data.needsGradingCount} student submission{data.needsGradingCount === 1 ? '' : 's'}
+                      </strong>{' '}
+                      with ungraded essay responses. To keep results and leaderboard rankings fair for every student, please finish grading all essays before releasing results.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setShowUngradedGuardModal(false)}
+                  >
+                    Close
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    onClick={() => {
+                      setShowUngradedGuardModal(false);
+                      setStatusFilter('NEEDS_GRADING');
+                      setCurrentPage(1);
+                    }}
+                  >
+                    <PenLine className="w-4 h-4 mr-1.5" />
+                    <span>Review Ungraded Essays</span>
+                  </Button>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Quick Summary Metrics Strip */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             {[

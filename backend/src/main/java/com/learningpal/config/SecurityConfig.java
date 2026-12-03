@@ -67,13 +67,16 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         // Public authentication endpoints
                         .requestMatchers("/api/auth/signup", "/api/auth/login").permitAll()
-                        // Hardened download, preview, and AI routes (service enforces 404 for unauthorized roles)
+                        // Hardened download, preview, AI, and leaderboard/release routes (service enforces 404 for unauthorized roles)
                         .requestMatchers(
                                 "/api/teacher/files/*/download",
                                 "/api/teacher/files/*/text-preview",
                                 "/api/student/classes/*/files/*/download",
                                 "/api/teacher/ai/**",
-                                "/api/teacher/subjects/*/files/*/ai/generate"
+                                "/api/teacher/subjects/*/files/*/ai/generate",
+                                "/api/student/classes/*/assessments/*/leaderboard",
+                                "/api/teacher/classes/*/assessments/*/leaderboard",
+                                "/api/teacher/classes/*/assessments/*/release-results"
                         ).authenticated()
                         // Role-specific protected paths
                         .requestMatchers("/api/student/**").hasRole("STUDENT")

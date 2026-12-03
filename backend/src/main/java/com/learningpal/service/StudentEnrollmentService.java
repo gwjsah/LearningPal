@@ -38,7 +38,7 @@ public class StudentEnrollmentService {
     /**
      * Lists all subjects the student is enrolled in through their active and archived classes.
      */
-    @Transactional(readOnly = true)
+    @Transactional
     public List<StudentSubjectSummaryDto> getEnrolledSubjects(String studentEmail) {
         User student = userRepository.findByEmail(studentEmail)
                 .orElseThrow(() -> new ResourceNotFoundException("Student not found: " + studentEmail));
@@ -49,6 +49,7 @@ public class StudentEnrollmentService {
         for (Enrollment enrollment : enrollments) {
             ClassEntity cls = enrollment.getClassEntity();
             if (cls != null && cls.getSubject() != null) {
+                gapAnalysisService.materializeDueScheduledReleasesForClass(cls.getId());
                 summaries.add(buildSubjectSummary(student, cls.getSubject(), enrollment));
             }
         }

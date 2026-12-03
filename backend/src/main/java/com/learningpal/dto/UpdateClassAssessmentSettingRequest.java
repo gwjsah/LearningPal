@@ -9,14 +9,26 @@ public record UpdateClassAssessmentSettingRequest(
         Instant availableFrom,
         Instant availableUntil,
         Boolean allowRetakes,
-        Boolean locked
+        Boolean locked,
+        String resultReleaseMode,
+        Instant resultsReleaseAt,
+        Boolean showLeaderboard
 ) {
     public UpdateClassAssessmentSettingRequest(
             Instant availableFrom,
             Instant availableUntil,
             Boolean allowRetakes
     ) {
-        this(availableFrom, availableUntil, allowRetakes, null);
+        this(availableFrom, availableUntil, allowRetakes, null, null, null, null);
+    }
+
+    public UpdateClassAssessmentSettingRequest(
+            Instant availableFrom,
+            Instant availableUntil,
+            Boolean allowRetakes,
+            Boolean locked
+    ) {
+        this(availableFrom, availableUntil, allowRetakes, locked, null, null, null);
     }
 }
 

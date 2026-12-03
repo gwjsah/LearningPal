@@ -73,5 +73,8 @@ public interface EnrollmentRepository extends JpaRepository<Enrollment, Long> {
     @Query("SELECT COUNT(e) FROM Enrollment e WHERE e.classEntity.subject.id = :subjectId")
     long countBySubjectId(@Param("subjectId") Long subjectId);
 
+    @Query("SELECT e.student.id FROM Enrollment e WHERE e.classEntity.id = :classId AND e.student.status = com.learningpal.entity.UserStatus.ACTIVE")
+    List<Long> findActiveEnrolledStudentIdsByClassId(@Param("classId") Long classId);
+
     List<Enrollment> findByClassEntityIsNull();
 }
