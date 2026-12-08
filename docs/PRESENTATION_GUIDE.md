@@ -1,6 +1,6 @@
-# LearningPal Frontend — Personal Presentation Cheat Sheet & Technical Q&A Guide
+# LearningPal Frontend — Solo Presentation Cheat Sheet & Technical Q&A Guide
 
-> **Tailored for YOU (Solo Frontend Author on a 3-Member Team):** You built the entire frontend, so you know the whole system—your job on stage is to nail your **2-minute 20-second** individual slot cleanly, hit all 4 core ReactJS rubric pillars in live code, and protect the team's **10:00 hard cutoff**.
+> **Tailored for YOU (100% Solo Presenter):** You built the entire frontend and you are presenting the full **10 minutes + 5-minute Q&A** solo. You own the whole clock—no handoffs, no waiting on teammates. Your goal: show live UI + source code across all 4 core ReactJS pillars and finish by **9:40** so you lock in **10/10 Time Management**.
 > **How to use this guide:** Scan Section 0 and Section 8 in 10 minutes before you go on stage. Study Sections 1–7 in 1 hour to ace both the presentation and the 5-minute Q&A.
 > **Rule #1:** Every code claim below was verified against the live repository. Anything marked **`[VERIFY BEFORE PRESENTING]`** depends on your local machine—check it before demo day.
 
@@ -8,27 +8,26 @@
 
 ## 0. Rules, Time Limits & Grading Rubric (Source of Truth)
 
-### Strict 15-Minute Schedule (3-Member Team · HARD STOP at 10:00)
+### Strict 15-Minute Solo Schedule (HARD STOP at 10:00)
 | Slot | Duration | What Must Happen |
 |---|---|---|
 | **Project Overview** | **2:00** | Title, problem, objectives, target users, major features, tech stack. No long background story. |
-| **Individual Technical Presentation** | **7:00 total** (**2:20 each**) | 3 members × **2 min 20 sec**. You must show **working UI + source code** and answer all 6 required questions below. |
-| **Project Summary** | **1:00** | Show overall system integration and key accomplishments. |
-| **HARD CUTOFF** | **10:00** | **Stopped immediately.** Incomplete presentation at 10:00 = **0 / 10 pts** on Time Management. Transitions, opening files, and fixing glitches count inside the 10 minutes. |
-| **Technical Q&A** | **5:00** | Individual defense. Any member may be asked to explain code, trace execution/state/hooks/data flow/routing/errors, or make a **live minor code edit**. |
+| **Technical Presentation & Demo** | **7:00** | Your full solo walkthrough showing **working UI + source code** across all 4 core ReactJS concepts and answering the 6 required questions below. |
+| **Project Summary** | **1:00** | Wrap up overall system integration and accomplishments. Aim to finish at **9:40**. |
+| **HARD CUTOFF** | **10:00** | **Stopped immediately.** Incomplete presentation at 10:00 = **0 / 10 pts** on Time Management. Opening files, switching accounts, and fixing glitches count inside the 10 minutes. |
+| **Technical Q&A** | **5:00** | Solo technical defense: explain code, trace execution/state/hooks/data flow/routing/errors, or perform a **live minor code edit**. |
 
-### The 6 Questions Every Member Must Answer in Their Slot
-1. What specific feature or module did you develop?
-2. How does your contribution work?
-3. What ReactJS concepts did you implement?
+### The 6 Questions Your 7-Minute Walkthrough Must Answer
+1. What specific features/modules did I develop? *(All frontend portals, shared UI kit, routing, state, and REST layer.)*
+2. How does my implementation work?
+3. What ReactJS concepts did I implement?
 4. Where in the source code are these concepts implemented?
-5. Why did you choose this particular implementation?
-6. How does your contribution integrate with the rest of the application?
+5. Why did I choose this particular implementation?
+6. How do all modules integrate into one cohesive application?
 
 ### Rubric Breakdown (100 Points Total)
-- **Group (40 pts):** Project Overview (5) · Functionality (10) · System Integration (10) · Presentation Organization (5) · Time Management (10).
-- **Individual (60 pts):** Individual Contribution (10) · **React Hooks (10)** · **State Management (10)** · **React Routes (10)** · **REST API Integration (10)** · Technical Defense (10).
-- **Important:** Every member is graded individually on **all 4 core ReactJS topics**, even if you mainly built one area.
+- **Overall Presentation (40 pts):** Project Overview (5) · Functionality (10) · System Integration (10) · Presentation Organization (5) · Time Management (10).
+- **Technical & Individual Assessment (60 pts):** Individual Contribution (10) · **React Hooks (10)** · **State Management (10)** · **React Routes (10)** · **REST API Integration (10)** · Technical Defense (10).
 
 ---
 
@@ -239,35 +238,32 @@ frontend/src/
 - **Screen:** Landing Page (`/`) — briefly toggle Paper/Chalkboard mode, scroll to `InteractiveDemo` (mention it's a curated preview; real data is inside the portals).
 - **Say:** Deliver Section 1's 6 points (Title, Problem, Objectives, 4 Roles, Features, React/Vite/Tailwind/Spring Boot stack). Stop at **1:55**.
 
-#### Minute 2:00 – 9:00 | Individual Technical Presentation (3 Members × 2:20 Each)
+#### Minute 2:00 – 8:50 | Solo Technical Presentation & Code Walkthrough (6m50s across 4 Beats)
+> **Pro tip for solo speed:** Pre-log in **Student** in Chrome Profile 1 and **Teacher** in Chrome Profile 2 (or an Incognito window) so you don't waste 30 seconds typing passwords on stage. Keep a phone timer running in front of you.
 
-##### YOUR 2:20 Solo Power Script (All 4 Core ReactJS Pillars + All 6 Required Questions)
-> **Goal:** Because you built the entire frontend, do **not** try to show all 26 pages in 2:20. Show the **core architectural spine** end-to-end—it proves full ownership and directly scores 10/10 on **Hooks, State, Routing, REST API, and Individual Contribution**. Finish at **2:10** (10s buffer).
+- **Beat 1 (2:00 – 3:45) | Auth, Routing & Student Mastery Loop — *Routing + Global State*:**
+  - *Click (45s):* Show Student (`showcase@demo.learningpal.local`) on `/student` → open **Section A** → open **Progress** (show Loops *Improving* `StatusBadge` + `MasteryBar`) → open an Attempt Result showing teacher grade override + `AssessmentLeaderboard` Study Pal podium.
+  - *Open VS Code (60s):* `App.jsx` (L45–50 provider stack, 35 `<Route>`s) → `ProtectedRoute.jsx` (L14–39 role check + `<Navigate replace />`) → `AuthContext.jsx` (L26–80 `useEffect` session restore via `/api/auth/me` + cross-tab `storage` listener).
+  - *Say:* "I built all 4 role portals in one SPA. `ProtectedRoute` reads `useAuth()` and routes each role via `roleHome.js`. Global state stays lean with 3 Contexts—`Theme`, `Auth`, and `Pal`—instead of heavy Redux boilerplate."
 
-- **0:00 – 0:20 | Q1 (What I built) & Live UI Proof #1 (Auth + Role Routing):**
-  - *Say:* "I architected and built the LearningPal React frontend—all 4 role portals, the shared Notebook design system, routing, state contexts, and REST API layer. Let me trace one full end-to-end flow."
-  - *Click:* Log in as **Dr. Alan Turing** (`teacher.pilot1@demo.learningpal.local`) → land on `/teacher` → open **Section A** → click **Overview** (Recharts gap chart) and **Students** tab (notice URL changes to `?tab=students`).
-- **0:20 – 0:50 | Q2, Q3, Q4 — Routing & State Management (VS Code):**
-  - *Open:* `App.jsx` (L45–50, L207) + `ProtectedRoute.jsx` (L14–39) + `AuthContext.jsx` (L26–80).
-  - *Say:* "For **Routing**, `App.jsx` defines 35 routes wrapped in `ProtectedRoute`, which reads `useAuth()` and redirects unauthenticated users to `/login` or wrong roles to their own home via `roleHome.js`. For **State**, `ThemeProvider`, `AuthProvider`, and `PalProvider` handle global state, while `TeacherClassDetail.jsx` (L49–53) syncs tab state to URL query params with `useSearchParams` so refresh and Back work cleanly."
-- **0:50 – 1:25 | Q3, Q4 — REST API Integration & File Upload (VS Code):**
-  - *Open:* `api.js` (L17–65) + `TeacherSubjectDetail.jsx` (L920–961).
-  - *Say:* "Every REST call goes through `apiRequest()` in `api.js`, which injects `Authorization: Bearer <token>`, parses standardized `{ message }` errors, and wipes the token on `401`. For PDF/DOCX uploads, `TeacherSubjectDetail.jsx` builds `FormData` and `api.js` (L30) intentionally skips `Content-Type` so the browser sets the multipart boundary."
-- **1:25 – 1:55 | Q3, Q4 — React Hooks & Async Polling / Timer (VS Code):**
-  - *Open:* `TeacherSubjectDetail.jsx` (L218–237) or `TakeAssessment.jsx` (L221–240).
-  - *Say:* "For **Hooks**, I use `useEffect` with `setInterval` to poll async AI question-drafting jobs every 2 seconds and return `clearInterval` on cleanup to prevent memory leaks. In `TakeAssessment.jsx`, I pair `useCallback` and `useRef` (`submittingRef`) with a server-anchored countdown timer to prevent double-submissions."
-- **1:55 – 2:10 | Q5 (Why) & Q6 (Integration):**
-  - *Say:* "I chose Context + URL params + native `fetch` over Redux/Axios to keep the bundle lean and traceable while still supporting all 4 roles through one shared `NotebookPrimitives` UI kit and `api.js` client. That's my part—passing it to [next member]."
+- **Beat 2 (3:45 – 5:25) | Assessment Timer, Strict Mode & Study Pal — *React Hooks*:**
+  - *Click (25s):* Briefly open an assessment or highlight the Floating Study Pal in the corner.
+  - *Open VS Code (75s):* `TakeAssessment.jsx` (L221–240 server-anchored 1-sec countdown `useEffect` with `clearInterval`, `useCallback` on `handleSubmit`, `useRef` `submittingRef` blocking double-submit) → `FloatingPal.jsx` (L39–53 custom hook `usePalMoment` with unmount cleanup).
+  - *Say:* "For **React Hooks**, I used `useEffect` with cleanup to prevent timer leaks, `useCallback` to keep `handleSubmit` stable across renders, `useRef` for synchronous double-submit guards without extra re-renders, and custom hooks like `usePalMoment`."
 
-##### Keeping Your 40 Group Points Safe (Suggested Low-Risk 2:20 Lanes for Your 2 Teammates)
-> Since Group Assessment awards **10 pts Time Management** and **5 pts Organization**, give your 2 teammates tight, self-contained slices so they stay under 2:20 and never stall:
-- **Teammate 1 (2:20) — Student Journey & Study Pal:** Log in as `showcase@demo.learningpal.local` → show Section A, Topic Mastery bars (`MasteryPrimitives.jsx` — `StatusBadge` + `MasteryBar`), and Attempt Result + `AssessmentLeaderboard.jsx` podium.
-- **Teammate 2 (2:20) — Teacher Interventions & Admin Approval:** Show Alex Rivera's teacher grade override + intervention outcomes (`TeacherClassDetail.jsx` / `ClassInterventionsTab.jsx`) and Admin approving Mr. Claude Shannon (`admin.pilot@demo.learningpal.local` → `AdminHome.jsx`).
-- **Timekeeper rule:** Keep a phone timer visible on the desk. Tap the table gently at **2:00** of each slot so everyone finishes by **9:45**.
+- **Beat 3 (5:25 – 7:10) | Teacher Class Cockpit & Analytics — *URL State + Props + Recharts*:**
+  - *Click (45s):* Switch to Teacher window (`teacher.pilot1@demo.learningpal.local`) → open **Section A** → show **Overview** Recharts topic gap bar chart → click **Students** tab (point out `?tab=students` in the URL) → click **Interventions** tab (show Improved/Waiting outcomes).
+  - *Open VS Code (60s):* `TeacherClassDetail.jsx` (L49–53 `useSearchParams` tab state + `Promise.all` load) → `ClassOverviewTab.jsx` (Recharts `BarChart` + `useMemo` + custom tooltip).
+  - *Say:* "Instead of burying tab state in `useState`, I synced it to the URL with `useSearchParams` so refresh and the browser Back button preserve your exact tab, and split the cockpit into 5 clean subcomponents under `pages/class-tabs/`."
 
-#### Minute 9:00 – 9:45 | Project Summary (1 min — finish 15s early!)
-- **Screen:** Show the connected loop on screen (or 1 summary slide): *Student takes diagnostic → REST API grades & computes gaps → Teacher sees Recharts gap radar & logs intervention → Student studies & improves.*
-- **Say:** "All 4 roles share one React SPA, one `api.js` client, one `AuthContext`, and one `NotebookPrimitives` design system. Thank you—we're ready for your questions."
+- **Beat 4 (7:10 – 8:50) | REST API Layer, File Upload & AI Polling — *REST API Integration*:**
+  - *Click (30s):* Open a Teacher Subject → show uploaded PDF/DOCX resources and AI drafting status (and mention Admin approval at `/admin` for `admin.pilot@demo.learningpal.local`).
+  - *Open VS Code (70s):* `api.js` (L17–65 `apiRequest`: Bearer JWT injection, `FormData` `Content-Type` skip on L30, standardized `{ message }` error parsing, `401` token wipe) → `TeacherSubjectDetail.jsx` (L920–961 `FormData` upload + L218–237 2-second `setInterval` AI polling with cleanup).
+  - *Say:* "All 7 domain services route through one `api.js` client—native `fetch` with zero Axios overhead—handling JSON, `FormData` uploads, binary downloads (`apiDownload`), and unified error banners."
+
+#### Minute 8:50 – 9:40 | Project Summary (50 sec — finish 20s early!)
+- **Screen:** Return to the Teacher Overview or Landing Page (or 1 summary slide) showing the full loop: *Student takes diagnostic → REST API grades & detects topic gaps → Teacher sees Recharts gap radar & logs intervention → Student studies & improves.*
+- **Say:** "Every role—Student, Teacher, Admin, and Super Admin—integrates through one React Router tree, one `AuthContext`, one `api.js` client, and one accessible `NotebookPrimitives` design system. Thank you—I'm ready for your questions."
 
 ### What Could Go Wrong & Backup Plan
 | Failure | Instant Backup (Do NOT Panic or Burn >15s) |
@@ -379,16 +375,16 @@ If the professor says *"Change something small in the code and show me it works,
 - *Honest Answer:* `api.js` removes `learningpal_token` on `401` and throws `error.status = 401`, relying on each page's `catch` block to call `logout()` and `navigate('/login')`. That works on our main pages, but it is repetitive and easy to miss on a new page.
 - *What I'd do next:* Dispatch a custom `auth:expired` event from `api.js` that `AuthProvider` listens to once globally.
 
-**7. "How was the coding work divided among the 3 of you? Did you build all of this?"**
-- *Honest, Professional Answer:* Stay calm and factual—never sound bitter or dramatic. Say: *"I authored the frontend architecture, components, routing, state management, and REST integration end-to-end, and I can trace or modify any file live right now to verify it."* Only share team-split details if the professor specifically asks; your live code fluency (and Git commit history if asked) already proves your individual 60-point grade.
+**7. "You built this solo—how do I know you understand every part and didn't just copy-paste it?"**
+- *Confident Answer:* *"Feel free to pick any route, hook, or API call—I can trace the state flow, explain why I chose that pattern, and make a live edit right now."* Your fluency across `App.jsx`, `AuthContext.jsx`, `api.js`, `TakeAssessment.jsx`, and `TeacherSubjectDetail.jsx` is the best proof.
 
 ---
 
 ## 8. One-Page "Last Minute" Summary
 
 ### Top 10 Things to Remember on Stage
-1. **Hard stop at 10:00** — incomplete presentation = **0/10** Time Management. Your individual slot is **2:20** (aim for **2:10**); finish the whole group by **9:45**.
-2. **Show code, not just clicks** — in your 2:20 slot, walk through `App.jsx` → `ProtectedRoute.jsx` → `AuthContext.jsx` → `api.js` → `TeacherSubjectDetail.jsx` to hit all 4 rubric pillars and all 6 required questions.
+1. **Hard stop at 10:00** — incomplete presentation = **0/10** Time Management. Pace your 4 beats (`2:00` → `3:45` → `5:25` → `7:10` → `8:50`) and finish by **9:40**.
+2. **Pre-open Student + Teacher in 2 browser windows** and keep your 6 key VS Code tabs open so zero seconds are lost switching logins or hunting files.
 3. **4 Core ReactJS Pillars:** Hooks (`useState`/`useEffect`/`useContext`/`useCallback`/`useMemo`/`useRef`), State (3 Contexts + URL + Local), Routing (35 routes + `ProtectedRoute`), REST API (`api.js` + 7 services).
 4. **3 Context Providers** wrap `App.jsx`: `ThemeProvider` → `AuthProvider` → `BrowserRouter` → `PalProvider`.
 5. **JWT lives in `localStorage`** (`learningpal_token`), attached by `api.js` as `Authorization: Bearer <token>`, restored via `/api/auth/me` on mount.
