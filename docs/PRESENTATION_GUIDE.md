@@ -348,6 +348,43 @@ If the professor says *"Change something small in the code and show me it works,
 - **Change the default Study Pal name on Signup:** `frontend/src/pages/Signup.jsx` L30 (`palName: 'Pip'`).
 - **Tip:** After demonstrating the edit, hit `Ctrl+Z` and save so your codebase stays clean!
 
+### F. Data Flow & HTTP Status Q&A (2–4 Lines Each)
+**Q15: What happens when you click Submit on a quiz?**
+- *Answer:* `TakeAssessment.jsx` locks `submittingRef.current = true`, converts `answers` state into `{ questionId, selectedChoiceId?, textAnswer? }[]`, and calls `studentService.submitAttempt()` → `POST /api/student/attempts/{id}/submit`. The backend grades + updates topic mastery, and the frontend clears `lp_attempt_draft_*` from `localStorage` and navigates to `/result` with `{ replace: true }`.
+- *Open:* `frontend/src/pages/TakeAssessment.jsx` (L165–218).
+
+**Q16: How does the frontend know who the user is after a page refresh?**
+- *Answer:* On app mount, `AuthProvider`'s `useEffect` reads `learningpal_token` from `localStorage` and calls `authService.me()` (`GET /api/auth/me`). While waiting, `ProtectedRoute` shows `NotebookLoader`; once `UserDto` returns, `setUser()` populates `AuthContext` and unlocks the route.
+- *Open:* `frontend/src/context/AuthContext.jsx` (L32–61).
+
+**Q17: Where is the auth token stored and where is it sent?**
+- *Answer:* It is stored in `localStorage` under `learningpal_token` (`AuthContext.jsx` L6). `apiRequest()` and `apiDownload()` in `api.js` (L21–25, L76–80) read it on every call and attach `Authorization: Bearer <token>` in the HTTP headers.
+- *Open:* `frontend/src/services/api.js` (L17–28).
+
+**Q18: What happens when the token expires mid-session?**
+- *Answer:* The backend returns HTTP `401`. `apiRequest()` catches `401` and deletes `learningpal_token` from `localStorage` (L51–54), then throws an error with `error.status = 401`. Most pages catch `401`, call `logout()`, and `navigate('/login', { replace: true })`.
+- *Open:* `frontend/src/services/api.js` (L50–62).
+
+**Q19: How do you stop a Student from opening a Teacher page?**
+- *Answer:* Two layers: in the UI, `ProtectedRoute` (`allowedRole="TEACHER"`) sees `user.role === 'STUDENT'` and redirects to `/student` (`getRoleHome`). On the backend, Spring Security + tenant checks reject any student token calling `/api/teacher/**` with `403`/`404`.
+- *Open:* `frontend/src/components/ProtectedRoute.jsx` (L30–36).
+
+**Q20: How does the Topic Mastery progress bar update after a quiz or grade override?**
+- *Answer:* We do not compute mastery math on the client. `GradingService` + `GapAnalysisService` recalculate `StudentTopicMastery` on the backend during `submitAttempt` or `gradeAnswer`, and the next `GET .../progress` returns fresh `{ percent, status, trend }` fields that `MasteryBar` and `StatusBadge` render directly.
+- *Open:* `frontend/src/components/MasteryPrimitives.jsx` (L46–138).
+
+**Q21: What does the frontend do on a `404` or `429`?**
+- *Answer:* `apiRequest()` reads `{ message }` from `GlobalExceptionHandler` and throws `error` with `error.status` (`404` or `429`). Pages show an inline `role="alert"` message—e.g. `TeacherClassDetail` shows "Class not found" on `404` (which also hides cross-tenant IDs), and `StudentSubjectsHome` shows the rate-limit message on `429` after too many failed join codes.
+- *Open:* `frontend/src/services/api.js` (L56–61), `backend/.../exception/GlobalExceptionHandler.java` (L79–90).
+
+**Q22: How does the AI question drafting screen know when a background job finishes?**
+- *Answer:* `POST .../ai/generate` returns an `AiGenerationJobDto` immediately. `TeacherSubjectDetail.jsx` runs a `useEffect` `setInterval` every `2000ms` calling `aiService.getJob(id)` until status hits `COMPLETED`, `FAILED`, or `CANCELLED`, then clears the interval and opens the draft review modal.
+- *Open:* `frontend/src/pages/TeacherSubjectDetail.jsx` (L218–237).
+
+**Q23: How does the Landing Page interactive demo work without a backend?**
+- *Answer:* `InteractiveDemo.jsx` reads static data from `frontend/src/data/content.js` and stores the selected role, subject, and sub-tab in URL query params (`?demo=`, `?demoSubject=`, `?demoTab=`) via `useSearchParams`—zero API calls.
+- *Open:* `frontend/src/components/InteractiveDemo.jsx` (L74–120).
+
 ---
 
 ## 7. Tough Questions (Weak Spots — Never Bluff!)
@@ -393,6 +430,170 @@ If the professor says *"Change something small in the code and show me it works,
 8. **Zero `dangerouslySetInnerHTML`** in the entire frontend (React auto-escapes JSX).
 9. **Accessible by design:** `StatusBadge` never uses color alone (color + icon + text), `prefers-reduced-motion` is respected, and dark Chalkboard mode uses high-contrast tokens.
 10. **Never bluff in Q&A:** Admit limits honestly (0 frontend tests, `localStorage` JWT, large `TeacherSubjectDetail.jsx`) and state the exact next step.
+
+> **One-Line Data Flow Cheat:** `Page/Form` → `Service` (`*Service.js`) → `apiRequest()` (`api.js`, attaches Bearer JWT) → `Spring Controller` → `Service` → `DTO / { message }` → `useState` / `Context` → `NotebookPrimitives` UI.
+
+---
+
+## 9. Complete Data Flow Reference (Plumbing, Index & Flagship Diagrams)
+
+> **Guide Organization Note:** To keep this guide scannable in 10 minutes, the **complete feature-by-feature call chains** for all 26 routed pages and sub-features live in [DATA_FLOW.md](DATA_FLOW.md). Below is the cross-cutting plumbing, the quick Feature Index, a 60-second explanation script, and the 4 flagship sequence diagrams.
+
+### How to Explain Data Flow in 60 Seconds
+> *"In LearningPal, data flows in one predictable loop. A React page never calls `fetch` directly—it calls a domain service like `studentService.js` or `teacherService.js`, which routes through `apiRequest()` in `api.js`. `apiRequest` attaches the JWT from `localStorage` as a Bearer header, sends JSON or `FormData` to our Spring Boot controllers, and standardizes any backend error (`{ message }`) into a JavaScript `Error` with `error.status`. On success, the page stores the returned DTO in `useState` (or `AuthContext` for user/session) and passes props down to shared components like `NotebookCard`, `MasteryBar`, or `AssessmentLeaderboard`. Whenever data changes—like submitting a quiz or approving an AI draft—we either update state directly or refetch the summary so the UI stays in sync with the database."*
+
+### Live Q&A Survival: How to Trace Any Feature on the Spot (`Ctrl + F` Pattern)
+You do **not** need to memorize all 28 routes or endpoints. If the instructor points to any feature on screen and says *"Trace where this passes data,"* follow this 4-step VS Code workflow:
+1. **Find the Page:** Open `App.jsx` and `Ctrl + F` a word from the browser URL (e.g. `submissions`, `validation`, `progress`) to jump to `<Page />`.
+2. **Find the Trigger:** Inside `<Page>.jsx`, `Ctrl + F` `useEffect` (if on page load) or the button/form text (if on click/submit) to find the `onClick` / `onSubmit` handler.
+3. **Trace the 5 Frontend Hops inside the Handler:**
+   - **Input state:** What `useState` / `useSearchParams` / `FormData` is read and validated?
+   - **Service call:** Which `*Service.<method>()` is called? (`F12` into `*Service.js` → `apiRequest()` in `api.js`.)
+   - **Response state:** Which `set<State>(data)` runs when the Promise resolves?
+   - **Props & UI:** Where is that state rendered in JSX or passed as props to a child component (`MasteryBar`, `ClassOverviewTab`, `AssessmentLeaderboard`)?
+   - **Side effects:** Does it `navigate(...)`, clear `localStorage`, or refetch a list?
+4. **Know the Only 3 Shortcuts:**
+   - **Auth (`Login.jsx`, `Signup.jsx`, `Settings.jsx`):** Calls `useAuth().login()` / `signup()` / `updateProfile()` / `updatePal()` → `F12` jumps into `AuthContext.jsx`, where `authService` / `studentService` is called.
+   - **Teacher Class Tabs (`TeacherClassDetail.jsx`):** JSX lives in `pages/class-tabs/*.jsx`, while `useState` + `teacherService` calls live one level up in `TeacherClassDetail.jsx` and flow down as props.
+   - **Landing Interactive Demo (`InteractiveDemo.jsx`):** Zero API calls—`Ctrl + F` `demoContent` (`frontend/src/data/content.js`) + `useSearchParams` for URL tabs.
+
+### A. Cross-Cutting Plumbing
+
+1. **The API Client (`frontend/src/services/api.js` + `backend/.../exception/GlobalExceptionHandler.java`):**
+   - *Analogy:* A central post office that stamps every envelope with your ID badge and translates every return-to-sender code into one clear note.
+   - *How it works:* `API_BASE_URL` defaults to `import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080/api'`. `apiRequest()` attaches `Accept: application/json`, `Authorization: Bearer <token>` (from `localStorage('learningpal_token')`), and sets `Content-Type: application/json` unless `body instanceof FormData`. `apiDownload()` handles binary file streams using `Content-Disposition` + `URL.createObjectURL(blob)`.
+   - *Status Code Handling (mapped by `GlobalExceptionHandler` into `{ message }`):*
+     - **`401` (Expired/Invalid Login):** `apiRequest()` wipes `learningpal_token` from `localStorage` and throws `error.status = 401`; pages call `logout()` + `navigate('/login', { replace: true })`.
+     - **`403` (Forbidden / Pending Teacher):** Shows inline `role="alert"` message (e.g., pending/rejected teacher login or un-enrolled class).
+     - **`404` (Hidden Cross-Tenant or Missing):** Backend returns `404` for both missing IDs and foreign-institution IDs to prevent enumeration; pages show a clean "Not found" state.
+     - **`409` (Conflict):** Duplicate email on signup, already-enrolled class join, or releasing results with ungraded essays → inline error banner.
+     - **`413` (Payload Too Large):** File > 10 MB (`MaxUploadSizeExceededException`) → inline upload error.
+     - **`429` (Rate Limited):** Too many failed join codes or uploads (`RateLimitException`) → inline rate-limit warning.
+     - **`503` (Service Unavailable):** Local LLM offline (`ServiceUnavailableException`) → disables AI buttons or shows inline notice.
+2. **Auth & Route Guards (`AuthContext.jsx`, `ProtectedRoute.jsx`, `roleHome.js`):**
+   - *Analogy:* A lobby security desk (`AuthProvider`) plus badge scanners on every floor (`ProtectedRoute`).
+   - *Flow:* Login/Student Signup stores JWT in `localStorage('learningpal_token')` and updates `AuthContext` (`user`, `token`). On refresh, `AuthProvider` calls `GET /api/auth/me`. `ProtectedRoute` waits for `loading === false`, redirects guests to `/login`, and redirects wrong roles to `getRoleHome(user.role)`. `logout()` clears tokens, `sessionStorage`, and quiz drafts (`lp_attempt_draft_*`).
+3. **State, Polling & Validation Patterns:**
+   - *Where state lives:* Global (`AuthContext`, `ThemeContext`, `PalContext`), URL (`useParams`, `useSearchParams` for tabs/filters), Local (`useState`, `useRef` for timers/double-submit guards).
+   - *UI states:* Every data-fetching page tracks `loading` (`NotebookLoader`), `empty` (`EmptyState`), and `error` (`role="alert"` + Retry).
+   - *Polling:* `TeacherSubjectDetail.jsx` polls `aiService.getJob()` every `2000ms` via `useEffect` + `setInterval` and stops via `clearInterval` on terminal status or unmount.
+   - *Validation:* Client-side checks run before `fetch` (`Signup.jsx` `PASSWORD_REGEX`, `StudentSubjectsHome.jsx` 6-char code, `TeacherSubjectDetail.jsx` PDF/DOCX check), backed by Spring `@Valid` DTO validation.
+4. **How the UI Shapes Data (DTOs In → Props Out):**
+   - Backend DTOs feed pure mapping tables and helpers: `MASTERY_CONFIG` (`MasteryPrimitives.jsx`), `PODIUM_TIERS` (`AssessmentLeaderboard.jsx`), `evaluateProgressPal()` / `evaluateAttemptPal()` (`palEngine.js`), and `useMemo` chart-series transforms (`ClassOverviewTab.jsx`).
+
+### D. Feature Index (Quick Lookup — Full Chains in [DATA_FLOW.md](DATA_FLOW.md))
+
+| Feature | Role | Route | Main API Endpoint(s) | Open First |
+|---|---|---|---|---|
+| Landing & Interactive Demo | Public | `/` | None (static `content.js`) | `frontend/src/components/InteractiveDemo.jsx` |
+| Login | Public | `/login` | `POST /api/auth/login` | `frontend/src/pages/Login.jsx` |
+| Signup (Student / Pending Teacher) | Public | `/signup` | `POST /api/auth/signup` | `frontend/src/pages/Signup.jsx` |
+| My Classes & Join by Code | `STUDENT` | `/student` | `GET /api/student/classes`, `POST .../join` | `frontend/src/pages/StudentSubjectsHome.jsx` |
+| Class Workspace & File Download | `STUDENT` | `/student/classes/:classId` | `GET /api/student/classes/{id}`, `.../files/{fid}/download` | `frontend/src/pages/SubjectDashboard.jsx` |
+| Take Quiz & Submit | `STUDENT` | `/student/classes/:classId/assessments/:id/take` | `POST .../attempts`, `.../violations`, `.../submit` | `frontend/src/pages/TakeAssessment.jsx` |
+| Attempt Result & Leaderboard | `STUDENT` | `/student/classes/:classId/attempts/:id/result` | `GET .../attempts/{id}/result`, `.../leaderboard` | `frontend/src/pages/AttemptResult.jsx` |
+| Overall / Class Progress | `STUDENT` | `/student/classes/:classId/progress` | `GET /api/student/classes/{id}/progress` | `frontend/src/pages/StudentProgress.jsx` |
+| Topic Detail, Complete & Ratings | `STUDENT` | `/student/classes/:classId/progress/topics/:id` | `GET .../topics/{id}`, `POST/DELETE .../complete`, `PUT .../rating` | `frontend/src/pages/TopicProgressDetail.jsx` |
+| Usability Survey | `STUDENT`, `TEACHER` | `/feedback/survey` | `GET/POST /api/survey` | `frontend/src/pages/UsabilitySurvey.jsx` |
+| Settings & Pal Preferences | All Roles | `/settings` | `PATCH /api/auth/profile`, `PATCH /api/student/pal` | `frontend/src/pages/Settings.jsx` |
+| Teacher Desk & Create Class | `TEACHER` | `/teacher` | `GET/POST /api/teacher/classes` | `frontend/src/pages/TeacherHome.jsx` |
+| Class Cockpit (5 Tabs) | `TEACHER` | `/teacher/classes/:id` | `GET .../roster`, `.../overview`, `.../interventions`, `.../ratings-summary` | `frontend/src/pages/TeacherClassDetail.jsx` |
+| Submissions, Release & Preview | `TEACHER` | `/teacher/classes/:classId/assessments/:assessmentId/submissions` | `GET .../submissions`, `POST .../release-results`, `GET .../leaderboard` | `frontend/src/pages/TeacherAssessmentSubmissions.jsx` |
+| Student Diagnostic Profile | `TEACHER` | `/teacher/classes/:classId/students/:studentId` | `GET /api/teacher/classes/{cid}/students/{sid}` | `frontend/src/pages/TeacherStudentDetail.jsx` |
+| Attempt Review, Override & AI Suggest | `TEACHER` | `/teacher/classes/:classId/students/:studentId/attempts/:attemptId` | `PUT .../grade`, `POST .../ai-suggest` | `frontend/src/pages/TeacherAttemptReview.jsx` |
+| Validation Lab (Hub, Label, Report) | `TEACHER` | `/teacher/classes/:classId/validation*` | `GET .../validation/students`, `PUT .../topics/{tid}`, `GET .../report` | `frontend/src/pages/TeacherValidationHub.jsx` |
+| My Subjects Directory | `TEACHER` | `/teacher/subjects` | `GET/POST/PUT/DELETE /api/teacher/subjects` | `frontend/src/pages/TeacherSubjects.jsx` |
+| Subject Studio, Upload & AI Drafting | `TEACHER` | `/teacher/subjects/:subjectId` | `/api/teacher/subjects/{id}/...`, `/files`, `/ai/generate`, `/ai/jobs/{id}` | `frontend/src/pages/TeacherSubjectDetail.jsx` |
+| Admin Approvals, Users & Classes | `ADMIN` | `/admin` | `GET/POST /api/admin/teachers/pending`, `/users`, `/classes` | `frontend/src/pages/AdminHome.jsx` |
+| Admin Validation & Evaluation | `ADMIN` | `/admin/validation`, `/admin/evaluation` | `GET /api/admin/validation/report`, `/ratings/*`, `/survey/*` | `frontend/src/pages/AdminEvaluationDashboard.jsx` |
+| Super Admin Console | `SUPER_ADMIN` | `/super` | `GET/POST /api/super/institutions`, `/users` | `frontend/src/pages/SuperAdminDashboard.jsx` |
+
+### C. Four Flagship Flows (Sequence Diagrams)
+
+#### 1. Login & Role-Based Redirect
+```mermaid
+sequenceDiagram
+  participant U as User (Login.jsx)
+  participant C as AuthContext
+  participant A as apiRequest (api.js)
+  participant B as AuthController / AuthService
+  participant G as ProtectedRoute
+  U->>C: login({ email, password })
+  C->>A: POST /api/auth/login
+  A->>B: JSON credentials
+  B-->>A: 200 { token, user } (or 401/403)
+  A-->>C: Save learningpal_token in localStorage
+  C-->>U: navigate(getRoleHome(user.role))
+  U->>G: Render /student | /teacher | /admin | /super
+  G-->>U: Allow children (or redirect if wrong role)
+```
+
+#### 2. Taking & Submitting a Quiz and Seeing Results
+```mermaid
+sequenceDiagram
+  participant S as Student (TakeAssessment.jsx)
+  participant SVC as studentService / api.js
+  participant C as StudentAssessmentController
+  participant G as Grading & GapAnalysisService
+  participant R as AttemptResult.jsx
+  S->>SVC: startAttempt(assessmentId)
+  SVC->>C: POST /api/student/assessments/{id}/attempts
+  C-->>S: StartAttemptResponseDto (questions, startedAt, strictMode)
+  Note over S: 1s timer + localStorage draft + recordViolation()
+  S->>SVC: submitAttempt(attemptId, answers)
+  SVC->>C: POST /api/student/attempts/{id}/submit
+  C->>G: Grade + recompute StudentTopicMastery
+  G-->>S: SubmitAttemptResponse { attemptId }
+  S->>R: navigate(.../attempts/{id}/result)
+  R->>SVC: getAttemptResult(attemptId)
+  SVC->>C: GET /api/student/attempts/{id}/result
+  C-->>R: AttemptResultDto (scorecard + questionReviews)
+```
+
+#### 3. Draft Questions with AI (Start, Poll, Review, Edit, Approve)
+```mermaid
+sequenceDiagram
+  participant T as TeacherSubjectDetail.jsx
+  participant AI as aiService / api.js
+  participant C as TeacherAiController
+  participant W as AiGenerationWorkerService
+  T->>AI: createJob(subjectId, fileId, config)
+  AI->>C: POST /api/teacher/subjects/{sid}/files/{fid}/ai/generate
+  C-->>T: AiGenerationJobDto (QUEUED / RUNNING)
+  loop Every 2000ms via useEffect setInterval
+    T->>AI: getJob(jobId)
+    AI->>C: GET /api/teacher/ai/jobs/{jobId}
+    C-->>T: Progress & status
+  end
+  W-->>C: Status = COMPLETED
+  T->>AI: getDrafts(jobId)
+  AI->>C: GET /api/teacher/ai/jobs/{jobId}/drafts
+  C-->>T: [AiQuestionDraftDto]
+  T->>AI: updateDraft(id) / approveDraft(id) / approveSelected(jobId, ids)
+  AI->>C: PATCH /api/teacher/ai/drafts/{id} & POST .../approve
+  C-->>T: Published TeacherQuestionDto in Question Bank
+```
+
+#### 4. Class Leaderboard & Results Release
+```mermaid
+sequenceDiagram
+  participant T as TeacherAssessmentSubmissions.jsx
+  participant S as AttemptResult.jsx
+  participant SVC as teacherService / studentService
+  participant C as Teacher / Student Controllers
+  participant L as AssessmentReleaseAndLeaderboardService
+  S->>SVC: getAttemptResult(attemptId)
+  SVC->>C: GET /api/student/attempts/{id}/result
+  C-->>S: resultsReleased = false -> "Results Pending Release"
+  T->>SVC: releaseAssessmentResults(classId, assessmentId)
+  SVC->>C: POST /api/teacher/classes/{cid}/assessments/{aid}/release-results
+  C->>L: Verify 0 ungraded essays & release
+  L-->>T: Updated status + reload submissions
+  S->>SVC: getAttemptResult(id) + getClassAssessmentLeaderboard(cid, aid)
+  SVC->>C: GET .../leaderboard
+  C->>L: Build Top-10 short-name podium + #11+ rank
+  L-->>S: AssessmentLeaderboardDto -> AssessmentLeaderboard.jsx
+```
 
 ### Key Terms (One-Line Meanings)
 - **SPA (Single Page Application):** One HTML page where React Router swaps views without full browser reloads.
